@@ -43,6 +43,9 @@ clicking it brings the DSH window back to the front.
   requests, questions, plan reviews, and one nudge for a wait that drags on.
 - **Quiet when you are there** — nothing pops while the DSH window has focus, and each event notifies
   once (three-second de-duplication).
+- **Three subagent gears** — how a background subagent session notifies: never notify / silent on finish but
+  notify while waiting (default) / notify like the main session. The default keeps one delegation from
+  storming, while a child that really stops for an approval or a question still reaches you.
 - **A sound and a text per situation** — nine situations (five turn ends, three waits, one reminder),
   each with its own sound and its own popup text; each situation can store up to three custom texts, and
   every row has a Preview button that shows and plays exactly what it will do.
@@ -106,6 +109,7 @@ What "Send a test notification" raises:
 |---|---|
 | A session ends | Completed / Error / Aborted / Blocked / Token limit reached (each row carries an example) |
 | Silence completed Mnemon idle reviews | On by default. Skips the popup and sound when an automatic Mnemon `spawn` review succeeds. The review and writeback still run, and your existing settings apply to failures, requests for input, and conversations you run yourself. |
+| Subagent sessions | Three gears: never notify / silent on finish but notify while waiting (default) / notify like the main session |
 | Waiting on you | Waiting for approval / an answer / a plan review (each row carries an example) |
 
 <img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-situations-en.png" width="620" alt="Card 2, Notify me in which of these situations: the session-ends group and the waiting-on-you group">

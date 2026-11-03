@@ -154,11 +154,12 @@ describe('notification settings section', () => {
       zh['settings.situations.title'],
       zh['settings.customize.title'],
     ])
-    // Master, five outcomes, automatic review silence, and three waiting kinds.
+    // Master, five outcomes, automatic review silence, three waiting kinds, and
+    // the three subagent gears as radios.
     expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(10)
     expect(container.querySelector<HTMLInputElement>('#dsh-notify-silence-mnemon-idle-review')?.checked).toBe(true)
-    // three delivery radios
-    expect(container.querySelectorAll('input[type="radio"]')).toHaveLength(3)
+    // three delivery radios plus the three subagent gears
+    expect(container.querySelectorAll('input[type="radio"]')).toHaveLength(6)
     // the test notification belongs to the first card
     expect(buttons(container, zh['settings.test.button'])).toHaveLength(1)
     // every enabled situation gets one row; aborted is off by default
