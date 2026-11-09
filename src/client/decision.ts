@@ -169,6 +169,13 @@ export interface DecisionInput {
    * ordinary conversation and for a user's own fork.
    */
   readonly sessionOrigin?: 'subagent'
+  /**
+   * The session the user is currently viewing (the one they last opened in the
+   * sidebar), or undefined when that is not known. When it matches `sessionId`
+   * and `settings.notifyViewedUnfocused` is false, the toast is suppressed even
+   * in the background, because its outcome is on screen.
+   */
+  readonly activeSessionId?: string
   /** Whether the application window has focus. */
   readonly focused: boolean
   /** The de-duplication key for this exact signal. */
@@ -198,10 +205,16 @@ export function decideNotification(input: DecisionInput): NotifyDecision | null 
   // be told about. The chosen gear decides how far the muting goes; approvals
   // and questions are only dropped in the `silent` gear.
   if (input.sessionOrigin === 'subagent' && subagentMuted(settings, trigger)) return null
-  // ZCode's window suppression: while the harness window is focused the user is
-  // already in front of the app, so nothing toasts. 0.2.0-rc.2 exposes no
-  // "currently open session" signal, so the focused window is the whole input.
+  // The window-focused suppression above already mutes every toast while DSH has
+  // focus — the viewed session included, since its outcome is on screen then.
+  // This rule is the only mute for a viewed session when DSH is in the
+  // background: with `notifyViewedUnfocused` off, even a backgrounded viewed
+  // session stays silent. With it on (the default) the viewed session notifies
+  // in the background like any other. DSH exposes no "currently open session"
+  // signal, so `activeSessionId` is the last session the user opened in the
+  // sidebar; when tracking is unavailable it is undefined and this rule is a no-op.
   if (input.focused) return null
+  if (!settings.notifyViewedUnfocused && input.activeSessionId !== undefined && input.sessionId === input.activeSessionId) return null
   const window = input.dedupeWindowMs ?? DEDUPE_MS
   const seenAt = input.recent.get(input.dedupeKey)
   if (seenAt !== undefined && input.now - seenAt < window) return null

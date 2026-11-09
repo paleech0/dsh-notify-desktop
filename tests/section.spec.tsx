@@ -155,8 +155,8 @@ describe('notification settings section', () => {
       zh['settings.customize.title'],
     ])
     // Master, five outcomes, automatic review silence, three waiting kinds, and
-    // the three subagent gears as radios.
-    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(10)
+    // the viewed-session toggle.
+    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(11)
     expect(container.querySelector<HTMLInputElement>('#dsh-notify-silence-mnemon-idle-review')?.checked).toBe(true)
     // three delivery radios plus the three subagent gears
     expect(container.querySelectorAll('input[type="radio"]')).toHaveLength(6)
@@ -321,10 +321,11 @@ describe('notification settings section', () => {
       testButton.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(tested).toBe(0)
-    // The situations are off-limits with the master off too.
+    // The situations are off-limits with the master off too (the viewed-session
+    // toggle is the ninth).
     const situations = [...container.querySelectorAll('input[type="checkbox"]')]
       .filter(node => node.id.startsWith('dsh-notify-notify')) as HTMLInputElement[]
-    expect(situations).toHaveLength(8)
+    expect(situations).toHaveLength(9)
     for (const box of situations) expect(box.disabled).toBe(true)
     expect((container.querySelector('input[type="number"]') as HTMLInputElement).disabled).toBe(true)
     // The configuration surfaces stay live: both collapse headers and the add button.
