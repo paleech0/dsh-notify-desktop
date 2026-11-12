@@ -90,10 +90,12 @@ describe('notification decision', () => {
     expect(decideNotification(input({ trigger: { kind: 'pending', pending: 'plan-review' } }))).not.toBeNull()
   })
 
-  it('suppresses whenever the window has focus', () => {
-    // 0.2.0-rc.2 exposes no "currently open session", so focus is the whole input.
-    expect(decideNotification(input({ focused: true }))).toBeNull()
-    expect(decideNotification(input({ focused: false }))).not.toBeNull()
+  it('suppresses the viewed session while DSH is in the foreground', () => {
+    // Foreground-gating is conversation-scoped: a focused window silences only the
+    // session you are actually viewing; other sessions still notify.
+    expect(decideNotification(input({ focused: true }))).not.toBeNull()
+    expect(decideNotification(input({ focused: true, activeSessionId: 's1' }))).toBeNull()
+    expect(decideNotification(input({ focused: false, activeSessionId: 's1' }))).not.toBeNull()
   })
 
   it('mutes the viewed session only when its always-mute switch is off', () => {
@@ -107,8 +109,41 @@ describe('notification decision', () => {
     expect(decideNotification(input({ activeSessionId: 's2' }))).not.toBeNull()
     // No tracked session: nothing is muted by this rule.
     expect(decideNotification(input({ sessionId: 's1' }))).not.toBeNull()
-    // Focused still suppresses everything, the viewed session included.
+    // Focused + viewing this session: the foreground rule silences it.
     expect(decideNotification(input({ activeSessionId: 's1', focused: true }))).toBeNull()
+  })
+
+  it('lets the foreground rule and the viewed rule each silence the viewed session', () => {
+    // Focus alone, on a session you are not viewing, does not silence it.
+    expect(decideNotification(input({ focused: true }))).not.toBeNull()
+    // Turning the foreground switch off leaves that non-viewed session notifying.
+    expect(decideNotification(input({ focused: true, settings: settings({ notifyForeground: false }) }))).not.toBeNull()
+    // Focus + viewing the same session: the foreground switch silences it.
+    expect(decideNotification(input({ focused: true, activeSessionId: 's1' }))).toBeNull()
+    // Foreground switch off -> focus no longer silences even the viewed session.
+    expect(decideNotification(input({
+      focused: true,
+      activeSessionId: 's1',
+      settings: settings({ notifyForeground: false }),
+    }))).not.toBeNull()
+    // The viewed always-mute switch silences the viewed session regardless of focus.
+    expect(decideNotification(input({
+      focused: false,
+      activeSessionId: 's1',
+      settings: settings({ notifyViewedUnfocused: false }),
+    }))).toBeNull()
+  })
+
+  it('reads a separate pair of switches for the push channel', () => {
+    // Push has its own foreground switch, scoped to the viewed session like the desktop one.
+    expect(decideNotification(input({ channel: 'push', focused: true, activeSessionId: 's1' }))).toBeNull()
+    expect(decideNotification(input({ channel: 'push', focused: true, activeSessionId: 's1', settings: settings({ pushNotifyForeground: false }) }))).not.toBeNull()
+    // The desktop channel keeps its own foreground switch: push off does not affect it.
+    expect(decideNotification(input({ focused: true, activeSessionId: 's1', settings: settings({ pushNotifyForeground: false }) }))).toBeNull()
+    // The push viewed switch gates only the push channel, and vice versa.
+    expect(decideNotification(input({ channel: 'push', activeSessionId: 's1', settings: settings({ pushNotifyViewedUnfocused: false }) }))).toBeNull()
+    expect(decideNotification(input({ activeSessionId: 's1', settings: settings({ pushNotifyViewedUnfocused: false }) }))).not.toBeNull()
+    expect(decideNotification(input({ channel: 'push', activeSessionId: 's1', settings: settings({ notifyViewedUnfocused: false }) }))).not.toBeNull()
   })
 
   it('drops a repeat of the same key inside the dedupe window but not after it', () => {

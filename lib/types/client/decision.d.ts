@@ -100,13 +100,21 @@ export interface DecisionInput {
     readonly sessionOrigin?: 'subagent';
     /**
      * The session the user is currently viewing (the one they last opened in the
-     * sidebar), or undefined when that is not known. When it matches `sessionId`
-     * and `settings.notifyViewedUnfocused` is false, the toast is suppressed even
-     * in the background, because its outcome is on screen.
+     * sidebar), or undefined when that is not known. When it matches `sessionId`,
+     * the two viewed-session rules apply: the foreground toggle suppresses it while
+     * the window has focus, and a disabled viewed toggle suppresses it even in the
+     * background — because its outcome is on screen.
      */
     readonly activeSessionId?: string;
     /** Whether the application window has focus. */
     readonly focused: boolean;
+    /**
+     * Which delivery channel this decision is for. `'desktop'` (the default) reads
+     * the `notifyForeground` / `notifyViewedUnfocused` pair; `'push'` reads the
+     * independent `pushNotifyForeground` / `pushNotifyViewedUnfocused` pair, so the
+     * phone push can be configured apart from the desktop toast.
+     */
+    readonly channel?: 'desktop' | 'push';
     /** The de-duplication key for this exact signal. */
     readonly dedupeKey: string;
     /** Injected clock (ms). */

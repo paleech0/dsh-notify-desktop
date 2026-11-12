@@ -155,9 +155,10 @@ describe('notification settings section', () => {
       zh['settings.customize.title'],
       zh['settings.push.title'],
     ])
-    // Master, five outcomes, automatic review silence, three waiting kinds, and
-    // the viewed-session toggle.
-    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(11)
+    // Master, five outcomes, automatic review silence, three waiting kinds, the
+    // viewed-session toggle plus its foreground toggle, and the push channel's
+    // own foreground + viewed pair.
+    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(13)
     expect(container.querySelector<HTMLInputElement>('#dsh-notify-silence-mnemon-idle-review')?.checked).toBe(true)
     // three delivery radios plus the three subagent gears
     expect(container.querySelectorAll('input[type="radio"]')).toHaveLength(6)
@@ -323,10 +324,10 @@ describe('notification settings section', () => {
     })
     expect(tested).toBe(0)
     // The situations are off-limits with the master off too (the viewed-session
-    // toggle is the ninth).
+    // toggle is the ninth, the foreground toggle the tenth).
     const situations = [...container.querySelectorAll('input[type="checkbox"]')]
       .filter(node => node.id.startsWith('dsh-notify-notify')) as HTMLInputElement[]
-    expect(situations).toHaveLength(9)
+    expect(situations).toHaveLength(10)
     for (const box of situations) expect(box.disabled).toBe(true)
     expect((container.querySelector('input[type="number"]') as HTMLInputElement).disabled).toBe(true)
     // The configuration surfaces stay live: both collapse headers and the add button.
@@ -337,6 +338,31 @@ describe('notification settings section', () => {
       headers[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(buttons(container, zh['settings.soundLibrary.add'])[0]?.disabled).toBe(false)
+  })
+
+  it('greys and checks each viewed toggle while its own foreground toggle is on', async () => {
+    const { container, all } = await render()
+    const byId = (id: string): HTMLInputElement => container.querySelector('#' + id) as HTMLInputElement
+    // Defaults: both foreground toggles are on, so both viewed toggles are locked
+    // checked and greyed (disabled) — per channel, desktop and push handled alike.
+    for (const [fgId, viewedId] of [
+      ['dsh-notify-notifyForeground', 'dsh-notify-notifyViewedUnfocused'],
+      ['dsh-notify-pushNotifyForeground', 'dsh-notify-pushNotifyViewedUnfocused'],
+    ] as const) {
+      expect(byId(fgId).checked).toBe(true)
+      expect(byId(fgId).disabled).toBe(false)
+      expect(byId(viewedId).checked).toBe(true)
+      expect(byId(viewedId).disabled).toBe(true)
+    }
+    // Turning the desktop foreground toggle off frees its viewed toggle but leaves
+    // the push pair untouched — the two channels never move each other.
+    await act(async () => {
+      all.set({ notifyForeground: false })
+    })
+    expect(byId('dsh-notify-notifyViewedUnfocused').disabled).toBe(false)
+    expect(byId('dsh-notify-notifyViewedUnfocused').checked).toBe(true)
+    expect(byId('dsh-notify-pushNotifyForeground').checked).toBe(true)
+    expect(byId('dsh-notify-pushNotifyViewedUnfocused').disabled).toBe(true)
   })
 
   it('imports a picked file into the custom library and confirms its deletion', async () => {

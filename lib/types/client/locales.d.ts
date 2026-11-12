@@ -145,9 +145,11 @@ export declare const zh: {
     readonly 'settings.situations.pendingTitle': "等待你确认";
     readonly 'settings.situations.pendingDesc': "DSH 停下来等你审批、回答或评审计划。";
     readonly 'settings.situations.viewedTitle': "正在查看的会话";
-    readonly 'settings.situations.viewedDesc': "DSH 不在前台时，你正点开的会话结束 / 等你确认 / 催办仍会提醒你（因为那时你并没在看它）；DSH 在前台时本来就不弹任何通知。它靠你点开某条会话记住「正在看哪个」；启动时自动恢复的那条暂时不算（但那时窗口有焦点，本来也不弹）。";
+    readonly 'settings.situations.viewedDesc': "关于你当前点开、正在查看的那个会话如何提醒。DSH 靠你点开某条会话记住「正在看哪个」；启动时自动恢复的那条暂时不算。下面两个开关分别管「你看得见它时要不要再提醒」和「你切走后要不要提醒」。";
     readonly 'settings.situations.viewedLabel': "不在前台时仍通知当前会话";
     readonly 'settings.situations.viewedLabelDesc': "默认开启。关闭后，正在查看的会话一律静音，无论前后台。";
+    readonly 'settings.situations.foregroundLabel': "DSH 位于前台时不发送通知";
+    readonly 'settings.situations.foregroundLabelDesc': "默认开启。开启时，当你要提醒的正是当前正在查看的那个会话、且 DSH 在前台（你正看着它），就不弹桌面通知——你本就看得见；其它会话照常提醒。此时下方「正在查看的会话」开关会显示为已选中并变灰（仅视觉联动，不改动它保存的值）。关闭后，前台不再抑制通知（是否打扰由系统「专注助手 / 勿扰」决定）。";
     readonly 'settings.sound.systemDefault': "系统提示音（叮）";
     readonly 'settings.sound.systemIm': "系统消息";
     readonly 'settings.sound.systemMail': "系统邮件";
@@ -186,7 +188,11 @@ export declare const zh: {
     readonly 'notify.previewWorkspace': "示例工作区";
     readonly 'notify.previewSampleBody': "这是示例内容；真实通知会显示这一轮的回复摘要。";
     readonly 'settings.push.title': "外部推送";
-    readonly 'settings.push.desc': "把同一条通知同时推到手机 / 聊天软件 / 邮箱（Bark、Server酱、PushPlus、企业微信、钉钉、飞书、Telegram、ntfy、Gotify、Slack、Discord、WxPusher、PushDeer、SMTP、通用 Webhook）。可配多个渠道，逐条独立投递，一条失败不影响其它；密钥只存在宿主磁盘，不进浏览器。推送跟随上面的通知开关：DSH 在前台（已静音）时不推。";
+    readonly 'settings.push.desc': "把同一条通知同时推到手机 / 聊天软件 / 邮箱（Bark、Server酱、PushPlus、企业微信、钉钉、飞书、Telegram、ntfy、Gotify、Slack、Discord、WxPusher、PushDeer、SMTP、通用 Webhook）。可配多个渠道，逐条独立投递，一条失败不影响其它；密钥只存在宿主磁盘，不进浏览器。推送有自己独立的前台 / 正在查看开关（见下方），与桌面通知互不影响。";
+    readonly 'settings.push.foregroundLabel': "DSH 位于前台时不发送推送";
+    readonly 'settings.push.foregroundLabelDesc': "默认开启。开启时，当你要推送的正是当前正在查看的那个会话、且 DSH 在前台（你正看着它），就不向手机等外部渠道推送它；其它会话照常推送。此时下方「正在查看的会话」推送开关会显示为已选中并变灰（仅视觉联动，不改动它保存的值）。关闭后，推送不再受前台影响，可与桌面通知各自独立。";
+    readonly 'settings.push.viewedLabel': "不在前台时仍推送当前会话";
+    readonly 'settings.push.viewedLabelDesc': "默认开启。关闭后，正在查看的会话一律不推送，无论前后台。";
     readonly 'settings.push.add': "添加渠道";
     readonly 'settings.push.testAll': "全部测试";
     readonly 'settings.push.test': "测试";
@@ -423,6 +429,8 @@ export declare const en: {
     'settings.situations.viewedDesc': string;
     'settings.situations.viewedLabel': string;
     'settings.situations.viewedLabelDesc': string;
+    'settings.situations.foregroundLabel': string;
+    'settings.situations.foregroundLabelDesc': string;
     'settings.sound.systemDefault': string;
     'settings.sound.systemIm': string;
     'settings.sound.systemMail': string;
@@ -462,6 +470,10 @@ export declare const en: {
     'notify.previewSampleBody': string;
     'settings.push.title': string;
     'settings.push.desc': string;
+    'settings.push.foregroundLabel': string;
+    'settings.push.foregroundLabelDesc': string;
+    'settings.push.viewedLabel': string;
+    'settings.push.viewedLabelDesc': string;
     'settings.push.add': string;
     'settings.push.testAll': string;
     'settings.push.test': string;

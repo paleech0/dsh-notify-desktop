@@ -216,6 +216,27 @@ export interface NotifySettings {
      * observing `openSession`; DSH exposes no "currently open session" signal.
      */
     readonly notifyViewedUnfocused: boolean;
+    /**
+     * When on (the default), nothing notifies while DSH is the foreground window:
+     * the outcome is already on screen, so a notification would duplicate what the
+     * user is looking at. Turning this off lets desktop notifications fire even
+     * while DSH holds focus. While this is on, the viewed-session toggle above is
+     * locked on (the UI shows it greyed and checked), because the only thing that
+     * mutes a viewed session then is this focus rule. The push channel carries its
+     * own copy under `pushNotifyForeground`.
+     */
+    readonly notifyForeground: boolean;
+    /**
+     * Push-specific copy of `notifyViewedUnfocused`: when off, a backgrounded
+     * viewed session is not pushed to the phone either. Locked on while
+     * `pushNotifyForeground` is on.
+     */
+    readonly pushNotifyViewedUnfocused: boolean;
+    /**
+     * Push-specific copy of `notifyForeground`: when on (the default), nothing is
+     * pushed while DSH is the foreground window.
+     */
+    readonly pushNotifyForeground: boolean;
     /** Minutes an unanswered blocking interaction may wait before one reminder. */
     readonly remindAfterMinutes: number;
     /** What that reminder does: once, repeating, or a toast that stays until dismissed. */

@@ -116,6 +116,29 @@ describe('notification settings store', () => {
     expect(store.getSnapshot().subagentMode).toBe('all')
   })
 
+  it('defaults the foreground and push switches to on and clamps non-booleans', () => {
+    const defaults = readSettings(memory())
+    expect(defaults.notifyForeground).toBe(true)
+    expect(defaults.pushNotifyViewedUnfocused).toBe(true)
+    expect(defaults.pushNotifyForeground).toBe(true)
+    const stored = readSettings(memory({
+      [PERSIST_KEY]: JSON.stringify({
+        notifyForeground: false,
+        pushNotifyViewedUnfocused: false,
+        pushNotifyForeground: 'yes',
+      }),
+    }))
+    expect(stored.notifyForeground).toBe(false)
+    expect(stored.pushNotifyViewedUnfocused).toBe(false)
+    // A non-boolean falls back to the default (true), like the other switches.
+    expect(stored.pushNotifyForeground).toBe(true)
+    // The store passes the switches through, leaving its siblings untouched.
+    const store = createSettingsStore(memory())
+    store.update({ pushNotifyForeground: false })
+    expect(store.getSnapshot().pushNotifyForeground).toBe(false)
+    expect(store.getSnapshot().notifyForeground).toBe(true)
+  })
+
   it('clamps the reminder delay into range', () => {
     expect(readSettings(memory({ [PERSIST_KEY]: JSON.stringify({ remindAfterMinutes: 0 }) })).remindAfterMinutes).toBe(1)
     expect(readSettings(memory({ [PERSIST_KEY]: JSON.stringify({ remindAfterMinutes: 9999 }) })).remindAfterMinutes).toBe(240)

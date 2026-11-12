@@ -621,9 +621,19 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
           <div className="dsh_notify_subcardTitle">{t('settings.situations.viewedTitle')}</div>
           <div className="dsh_notify_rowDesc">{t('settings.situations.viewedDesc')}</div>
           <Toggle
-            id="dsh-notify-notifyViewedUnfocused"
-            checked={settings.notifyViewedUnfocused}
+            id="dsh-notify-notifyForeground"
+            checked={settings.notifyForeground}
             disabled={!formEnabled}
+            label={t('settings.situations.foregroundLabel')}
+            desc={t('settings.situations.foregroundLabelDesc')}
+            onChange={checked => {
+              props.set({ notifyForeground: checked })
+            }}
+          />
+          <Toggle
+            id="dsh-notify-notifyViewedUnfocused"
+            checked={settings.notifyForeground || settings.notifyViewedUnfocused}
+            disabled={!formEnabled || settings.notifyForeground}
             label={t('settings.situations.viewedLabel')}
             desc={t('settings.situations.viewedLabelDesc')}
             onChange={checked => {
@@ -981,6 +991,28 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
       <div className="dsh_notify_card">
         <div className="dsh_notify_cardTitle">{t('settings.push.title')}</div>
         <div className="dsh_notify_cardDesc">{t('settings.push.desc')}</div>
+        <div className="dsh_notify_subcard">
+          <Toggle
+            id="dsh-notify-pushNotifyForeground"
+            checked={settings.pushNotifyForeground}
+            disabled={!formEnabled}
+            label={t('settings.push.foregroundLabel')}
+            desc={t('settings.push.foregroundLabelDesc')}
+            onChange={checked => {
+              props.set({ pushNotifyForeground: checked })
+            }}
+          />
+          <Toggle
+            id="dsh-notify-pushNotifyViewedUnfocused"
+            checked={settings.pushNotifyForeground || settings.pushNotifyViewedUnfocused}
+            disabled={!formEnabled || settings.pushNotifyForeground}
+            label={t('settings.push.viewedLabel')}
+            desc={t('settings.push.viewedLabelDesc')}
+            onChange={checked => {
+              props.set({ pushNotifyViewedUnfocused: checked })
+            }}
+          />
+        </div>
         <ChannelManager t={props.tr as unknown as (key: string, params?: Record<string, string>) => string} />
       </div>
 

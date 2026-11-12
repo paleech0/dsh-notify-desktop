@@ -415,6 +415,21 @@ export function apply(ctx: ClientContext): void {
       now,
       recent,
     })
+    // The push channel decides on its own copy of the foreground / viewed toggle
+    // pair, so it can notify while the desktop toast stays silent (and vice
+    // versa).
+    const pushDecision = decideNotification({
+      settings,
+      trigger: { kind: 'pending', pending: ask.kind },
+      sessionId: ask.sessionId,
+      ...(sessionOrigin === undefined ? {} : { sessionOrigin }),
+      ...(activeSessionId === undefined ? {} : { activeSessionId }),
+      focused,
+      dedupeKey: ask.sessionId + ':request:' + ask.requestId,
+      now,
+      recent,
+      channel: 'push',
+    })
     if (!silencedChild) {
       waits.set(waitKey(ask.sessionId, ask.requestId), {
         key: waitKey(ask.sessionId, ask.requestId),
@@ -427,42 +442,49 @@ export function apply(ctx: ClientContext): void {
         lastRemindedAt: 0,
       })
     }
-    const mutedViewed = decision === null && !settings.notifyViewedUnfocused && activeSessionId !== undefined && ask.sessionId === activeSessionId
+    const desktopViewed = settings.notifyViewedUnfocused
+    const mutedViewed = decision === null && !desktopViewed && activeSessionId !== undefined && ask.sessionId === activeSessionId
     const delivery = decision === null
       ? (silencedChild ? 'suppressed (subagent silent)' : mutedViewed ? 'suppressed (viewed session)' : 'suppressed')
       : isSoundOnly(settings) ? 'sound-only' : 'toast'
     report('pending ' + where + ' focused=' + String(focused) + ' -> ' + delivery)
-    if (decision === null) return
+    if (decision === null && pushDecision === null) return
     const scenario = scenarioOfPending(ask.kind)
     const parts = {
       workspace: ask.label,
       status: t(shortScenarioKey(scenario)),
       body: plainSummary(ask.summary),
     }
-    emitExternal(scenario, parts, fallbackBodyOf(scenario))
-    if (isSoundOnly(settings)) {
-      // The sound-only mode never raises anything: the decision's sound goes to
-      // the host's sound-only route and the ask stays invisible.
-      playSoundOnly(decision.sound)
-    } else {
-      const text = textFor(scenario, parts, fallbackBodyOf(scenario))
-      showToast({
-        title: text.title,
-        body: text.body,
-        tag: pendingTag(ask.sessionId, ask.requestId),
-        sound: decision.sound,
-        // A sessionless ask can still raise the window, just not jump.
-        onClick: ask.sessionId === ''
-          ? () => {
-            void focusWindowRequest()
-          }
-          : () => {
-            activate(ask.sessionId)
-          },
-      })
+    // The push channel fires on its own decision, the toast/sound on the desktop
+    // decision, so a foreground-only difference keeps the two independent.
+    if (pushDecision !== null) emitExternal(scenario, parts, fallbackBodyOf(scenario))
+    if (decision !== null) {
+      if (isSoundOnly(settings)) {
+        // The sound-only mode never raises anything: the decision's sound goes to
+        // the host's sound-only route and the ask stays invisible.
+        playSoundOnly(decision.sound)
+      } else {
+        const text = textFor(scenario, parts, fallbackBodyOf(scenario))
+        showToast({
+          title: text.title,
+          body: text.body,
+          tag: pendingTag(ask.sessionId, ask.requestId),
+          sound: decision.sound,
+          // A sessionless ask can still raise the window, just not jump.
+          onClick: ask.sessionId === ''
+            ? () => {
+              void focusWindowRequest()
+            }
+            : () => {
+              activate(ask.sessionId)
+            },
+        })
+      }
     }
-    rememberDecision(recent, ask.sessionId + ':request:' + ask.requestId, now)
-    if (ask.kind !== 'approval') rememberDecision(recent, shared, now)
+    if (decision !== null || pushDecision !== null) {
+      rememberDecision(recent, ask.sessionId + ':request:' + ask.requestId, now)
+      if (ask.kind !== 'approval') rememberDecision(recent, shared, now)
+    }
   }
 
   /**
@@ -522,10 +544,12 @@ export function apply(ctx: ClientContext): void {
     const settings = store.getSnapshot()
     const now = Date.now()
     const focused = isFocused()
-    // Two suppression inputs: the focused window (nothing toasts while the user
-    // is in front of the app), and the session the user is currently viewing
-    // (tracked via `openSession`, because DSH exposes no "currently open session"
-    // signal of its own). In the background the viewed session is muted only when its always-mute switch is off; while focused the window rule above already covers it.
+    // Two suppression inputs for the viewed session: whether its window is
+    // focused right now, and whether the user is viewing it (tracked via
+    // `openSession`, because DSH exposes no "currently open session" signal of its
+    // own). A session that is NOT the one being viewed still notifies even while
+    // the window is focused — it is not on screen. The foreground test only bites
+    // when this session is the viewed one; each channel reads its own toggle.
     for (const id of state.ids) {
       const summary = state.byId[id]
       if (summary === undefined) continue
@@ -579,34 +603,53 @@ export function apply(ctx: ClientContext): void {
             now,
             recent,
           })
+        // Push decides independently (its own foreground / viewed toggle pair).
+        const pushDecision = reason === undefined
+          ? null
+          : decideNotification({
+            settings,
+            trigger: { kind: 'turn', reason },
+            sessionId: id,
+            ...(sessionOrigin === undefined ? {} : { sessionOrigin }),
+            ...(activeSessionId === undefined ? {} : { activeSessionId }),
+            focused,
+            dedupeKey,
+            now,
+            recent,
+            channel: 'push',
+          })
+        const isViewedSession = activeSessionId !== undefined && id === activeSessionId
         const mutedSubagent = decision === null && sessionOrigin === 'subagent'
-        const mutedViewed = decision === null && !settings.notifyViewedUnfocused && activeSessionId !== undefined && id === activeSessionId
+        const mutedViewed = decision === null && isViewedSession
+          && (!settings.notifyViewedUnfocused || (focused && settings.notifyForeground))
         const delivery = decision === null
           ? (mutedSubagent ? 'suppressed (subagent ' + settings.subagentMode + ')' : mutedViewed ? 'suppressed (viewed session)' : 'suppressed')
           : isSoundOnly(settings) ? 'sound-only' : 'toast'
         report('turn ' + String(projection.turn) + ' reason=' + String(reason)
           + ' focused=' + String(focused) + ' -> ' + delivery)
-        if (decision !== null && reason !== undefined) {
+        if ((decision !== null || pushDecision !== null) && reason !== undefined) {
           const scenario = scenarioOfReason(reason)
           const parts = {
             workspace: toastNameOf(summary),
             status: t(shortScenarioKey(scenario)),
             body: plainSummary(projection.body),
           }
-          emitExternal(scenario, parts, fallbackBodyOf(scenario))
-          if (isSoundOnly(settings)) {
-            playSoundOnly(decision.sound)
-          } else {
-            const text = textFor(scenario, parts, fallbackBodyOf(scenario))
-            showToast({
-              title: text.title,
-              body: text.body,
-              tag: notificationTag(id, projection.turn),
-              sound: decision.sound,
-              onClick: () => {
-                activate(id)
-              },
-            })
+          if (pushDecision !== null) emitExternal(scenario, parts, fallbackBodyOf(scenario))
+          if (decision !== null) {
+            if (isSoundOnly(settings)) {
+              playSoundOnly(decision.sound)
+            } else {
+              const text = textFor(scenario, parts, fallbackBodyOf(scenario))
+              showToast({
+                title: text.title,
+                body: text.body,
+                tag: notificationTag(id, projection.turn),
+                sound: decision.sound,
+                onClick: () => {
+                  activate(id)
+                },
+              })
+            }
           }
           rememberDecision(recent, dedupeKey, now)
         }
@@ -778,19 +821,25 @@ export function apply(ctx: ClientContext): void {
       if (wait === undefined) continue
       if (wait.reminded && settings.reminderMode !== 'repeat') continue
       waits.set(due.key, { ...wait, reminded: true, lastRemindedAt: now })
-      if (focused) continue
-      // The viewed session is redundant only when its always-mute switch is off; while focused the rule above already skips it.
-      if (!settings.notifyViewedUnfocused && activeSessionId !== undefined && due.sessionId === activeSessionId) continue
-      // A child session switched to `silent` after its wait was tracked must not
-      // remind either: that gear promises nothing at all from a child.
-      if (settings.subagentMode === 'silent' && isSubagentSession(due.sessionId)) continue
+      // Muting is per channel: a child switched to `silent` after its wait was
+      // tracked mutes both, while the foreground and viewed-session rules follow
+      // each channel's own toggle so the phone push can survive what mutes the
+      // desktop toast (and vice versa).
+      const subagentSilent = settings.subagentMode === 'silent' && isSubagentSession(due.sessionId)
+      const viewedMatch = activeSessionId !== undefined && due.sessionId === activeSessionId
+      const desktopMuted = subagentSilent || (viewedMatch && focused && settings.notifyForeground)
+        || (viewedMatch && !settings.notifyViewedUnfocused)
+      const pushMuted = subagentSilent || (viewedMatch && focused && settings.pushNotifyForeground)
+        || (viewedMatch && !settings.pushNotifyViewedUnfocused)
+      if (desktopMuted && pushMuted) continue
       const parts = {
         workspace: sessionLabel(due.sessionId),
         status: t(shortScenarioKey('reminder')),
         body: plainSummary(wait.summary),
         minutes,
       }
-      emitExternal('reminder', parts, fallbackBodyOf('reminder'))
+      if (!pushMuted) emitExternal('reminder', parts, fallbackBodyOf('reminder'))
+      if (desktopMuted) continue
       const sound = scenarioSound(settings, 'reminder')
       if (isSoundOnly(settings)) {
         playSoundOnly(sound)

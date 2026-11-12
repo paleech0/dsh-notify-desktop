@@ -406,12 +406,12 @@ export function previewToast(request: ToastRequest): boolean {
 }
 
 export function showToast(request: ToastRequest): boolean {
-  // Measured on 0.2.0-rc.2: whenever the app window is not the focused one, the
-  // renderer constructs the Notification but the platform neither shows it nor
-  // reports an error (hidden AND merely-unfocused windows both failed). Since
-  // the plugin suppresses toasts while the window IS focused, every toast that
-  // is allowed to fire is raised by the host instead; the renderer path stays
-  // only as the fallback for an unreachable host route.
+  // Channel follows focus: an unfocused window is raised by the host (the
+  // renderer silently fails there — measured on 0.2.0-rc.2: hidden AND
+  // merely-unfocused windows both failed). A focused window is raised by the
+  // renderer, which is reliable only then. The decision layer now suppresses
+  // just the viewed session while focused, so a non-viewed session can still
+  // toast while focused and arrives here through the renderer branch.
   const unfocused = typeof document !== 'undefined' && !document.hasFocus()
   if (unfocused && requestHostToast(request)) {
     report('toast delegated to host (window unfocused): ' + request.title)
