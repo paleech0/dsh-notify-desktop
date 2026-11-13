@@ -296,6 +296,11 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
   const [textsOpen, setTextsOpen] = useState(false)
   const [reminderOpen, setReminderOpen] = useState(false)
   const reminderPicker = useRef<HTMLDivElement | null>(null)
+  // The test button fires one fresh host PowerShell toast per click with no
+  // throttle on the host side, so a burst of clicks spawns a pile of children
+  // and looks like "nothing happened". Debounce: one click per cooldown window,
+  // and show the wait so a second press is obviously ignored.
+  const [testBusy, setTestBusy] = useState(false)
   const t = props.tr
   const readCache = props.cacheInfo
   const wipeCache = props.clearCache
@@ -519,12 +524,15 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
           <button
             type="button"
             className="dsh_notify_button"
-            disabled={!formEnabled}
+            disabled={!formEnabled || testBusy}
             onClick={() => {
+              if (testBusy) return
+              setTestBusy(true)
               props.sendTest()
+              window.setTimeout(() => setTestBusy(false), 2000)
             }}
           >
-            {t('settings.test.button')}
+            {testBusy ? t('settings.test.sending') : t('settings.test.button')}
           </button>
           <div className="dsh_notify_rowDesc">{t('settings.test.desc')}</div>
         </div>

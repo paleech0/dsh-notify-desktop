@@ -15,6 +15,7 @@ export declare const zh: {
     readonly 'settings.enabled': "启用通知";
     readonly 'settings.enabledDesc': "总开关；关闭后不再弹任何通知，也不响音效。关闭时通知形式、各情况的音效与文本选择、预览和下面的通知情况都会变灰（已选内容保留），只有自定义音效和自定义文本仍可编辑。";
     readonly 'settings.test.button': "发送测试通知";
+    readonly 'settings.test.sending': "发送中…";
     readonly 'settings.test.desc': "固定使用默认音效（Windows 通知）并弹窗，不受通知形式和下面任何设置影响；用于检测配置是否正常。";
     readonly 'settings.mode.label': "通知形式";
     readonly 'settings.mode.desc': "总开关开启时生效：决定真实通知怎么发。已选内容在关闭总开关后保留。";
@@ -296,6 +297,7 @@ export declare const en: {
     'settings.enabled': string;
     'settings.enabledDesc': string;
     'settings.test.button': string;
+    'settings.test.sending': string;
     'settings.test.desc': string;
     'settings.mode.label': string;
     'settings.mode.desc': string;
