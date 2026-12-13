@@ -113,9 +113,8 @@ export const cssText = `
   line-height: 1.55;
   padding-left: 74px;
 }
-/* One box style for every numeric field and the style selector. */
-.dsh_notify_number,
-.dsh_notify_select {
+/* The numeric field's box style. */
+.dsh_notify_number {
   font: inherit;
   font-size: 13px;
   color: inherit;
@@ -125,26 +124,38 @@ export const cssText = `
   padding: 4px 8px;
   height: 30px;
   box-sizing: border-box;
+  width: 72px;
+  font-variant-numeric: tabular-nums;
 }
-.dsh_notify_number { width: 72px; font-variant-numeric: tabular-nums; }
-.dsh_notify_select {
-  min-width: 128px;
-  padding-right: 26px;
-  cursor: pointer;
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238f8f8f' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 9px center;
-}
-.dsh_notify_number:focus,
-.dsh_notify_select:focus {
+.dsh_notify_number:focus {
   outline: none;
   border-color: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.55));
 }
-.dsh_notify_number:disabled,
-.dsh_notify_select:disabled { opacity: 0.5; cursor: default; }
-.dsh_notify_select option { color: initial; }
+.dsh_notify_number:disabled { opacity: 0.5; cursor: default; }
+/*
+ * The reminder style: three in-page buttons. A native <select> is not used —
+ * the 0.3.0 shell paints a native select's popup with invisible options
+ * (measured on this control and on DSH's own read-aloud voice picker).
+ */
+.dsh_notify_remindModes { display: flex; gap: 6px; flex-wrap: wrap; }
+.dsh_notify_segment {
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.2;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.3));
+  border-radius: 8px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.dsh_notify_segment:hover { background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.1)); }
+.dsh_notify_segmentActive {
+  border-color: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.55));
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.18));
+  font-weight: 600;
+}
+.dsh_notify_segment[disabled] { opacity: 0.45; cursor: not-allowed; }
 /* Inline rename field: sits where the row's name sits, so the list does not jump. */
 .dsh_notify_renameInput {
   flex: 1 1 auto;

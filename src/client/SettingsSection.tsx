@@ -633,18 +633,35 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
             <div className="dsh_notify_remindRow">
               <span className="dsh_notify_remindLabel">{t('settings.remind.modeLabel')}</span>
               <div className="dsh_notify_remindControl">
-                <select
-                  className="dsh_notify_select"
-                  disabled={!formEnabled}
-                  value={settings.reminderMode}
-                  onChange={event => {
-                    props.set({ reminderMode: event.target.value as ReminderMode })
-                  }}
+                {/*
+                  Three in-page buttons, not a native <select>: the 0.3.0 shell
+                  paints a native select's popup with invisible options (same
+                  symptom on this control and on DSH's own read-aloud voice
+                  picker), so the style must not depend on that popup.
+                */}
+                <div
+                  className="dsh_notify_remindModes"
+                  role="radiogroup"
+                  aria-label={t('settings.remind.modeLabel')}
                 >
                   {REMINDER_MODES.map(mode => (
-                    <option key={mode} value={mode}>{t(REMIND_MODE_KEYS[mode])}</option>
+                    <button
+                      key={mode}
+                      type="button"
+                      role="radio"
+                      aria-checked={settings.reminderMode === mode}
+                      disabled={!formEnabled}
+                      className={settings.reminderMode === mode
+                        ? 'dsh_notify_segment dsh_notify_segmentActive'
+                        : 'dsh_notify_segment'}
+                      onClick={() => {
+                        props.set({ reminderMode: mode })
+                      }}
+                    >
+                      {t(REMIND_MODE_KEYS[mode])}
+                    </button>
                   ))}
-                </select>
+                </div>
                 {settings.reminderMode === 'repeat' ? (
                   <>
                     <span className="dsh_notify_remindHint">{t('settings.remind.every')}</span>
