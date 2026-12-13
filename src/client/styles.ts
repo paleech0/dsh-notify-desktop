@@ -133,29 +133,17 @@ export const cssText = `
 }
 .dsh_notify_number:disabled { opacity: 0.5; cursor: default; }
 /*
- * The reminder style: three in-page buttons. A native <select> is not used —
- * the 0.3.0 shell paints a native select's popup with invisible options
- * (measured on this control and on DSH's own read-aloud voice picker).
+ * The reminder style popover: the shared picker, opened to the left because the
+ * control sits in a narrow column. A native <select> is not used — the 0.3.0
+ * shell paints its popup with invisible options (also on DSH's own read-aloud
+ * picker). The active option keeps the shared .is-selected colour and carries a
+ * check mark, so the selection is visible without opening the panel.
  */
-.dsh_notify_remindModes { display: flex; gap: 6px; flex-wrap: wrap; }
-.dsh_notify_segment {
-  font: inherit;
-  font-size: 12.5px;
-  line-height: 1.2;
-  color: inherit;
-  background: transparent;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.3));
-  border-radius: 8px;
-  padding: 5px 10px;
-  cursor: pointer;
-}
-.dsh_notify_segment:hover { background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.1)); }
-.dsh_notify_segmentActive {
-  border-color: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.55));
-  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.18));
-  font-weight: 600;
-}
-.dsh_notify_segment[disabled] { opacity: 0.45; cursor: not-allowed; }
+.dsh_notify_remindPicker { display: flex; }
+.dsh_notify_remindPanel { right: auto; left: 0; width: 190px; }
+.dsh_notify_remindOption { display: flex; align-items: center; gap: 8px; }
+.dsh_notify_remindCheck { flex: 0 0 12px; font-size: 12px; color: var(--dsw-alias-brand-primary, #6b8afd); }
+.dsh_notify_remindOptionLabel { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Inline rename field: sits where the row's name sits, so the list does not jump. */
 .dsh_notify_renameInput {
   flex: 1 1 auto;

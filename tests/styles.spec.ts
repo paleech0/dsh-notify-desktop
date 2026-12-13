@@ -34,12 +34,13 @@ describe('settings stylesheet', () => {
     expect(missing).toEqual([])
   })
 
-  it('keeps the delay field and the reminder-style buttons on one control column', () => {
-    // The delay box and the reminder-style buttons sit in one column and must
+  it('keeps the delay field and the reminder-style popover on one control column', () => {
+    // The delay box and the reminder-style picker sit in one column and must
     // read as the same kind of control.
     expect(cssText).toContain('.dsh_notify_number {')
-    expect(cssText).toContain('.dsh_notify_remindModes')
-    expect(cssText).toContain('.dsh_notify_segment')
+    expect(cssText).toContain('.dsh_notify_remindPicker')
+    expect(cssText).toContain('.dsh_notify_remindPanel')
+    expect(cssText).toContain('.dsh_notify_remindCheck')
     expect(cssText).toContain('.dsh_notify_remindRow')
     expect(cssText).toContain('grid-template-columns: 64px minmax(0, 1fr)')
     // No native select: this shell paints its popup with invisible options.
