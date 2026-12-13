@@ -8,6 +8,7 @@
  * the extra fold only costs a click.
  */
 import { useEffect, useRef, useState } from 'react'
+import type { ReactElement } from 'react'
 import { DEFAULT_TEXT_CHOICE } from '../types.ts'
 import { TEXT_LIMIT_PER_SCENARIO, type TextTemplate } from '../scenarios.ts'
 import type { NotifyKey } from './locales.ts'
@@ -31,7 +32,7 @@ export interface TextPickerProps {
  * @param props - see {@link TextPickerProps}.
  * @returns the trigger and, while open, the two-section panel.
  */
-export function TextPicker(props: TextPickerProps): JSX.Element {
+export function TextPicker(props: TextPickerProps): ReactElement {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement | null>(null)
   const chosen = props.value === DEFAULT_TEXT_CHOICE

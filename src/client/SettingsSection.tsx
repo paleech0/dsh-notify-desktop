@@ -13,8 +13,8 @@
  * sound and text libraries, which live in the host (a folder and a JSON file).
  */
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import type { ReactNode } from 'react'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { ReactElement, ReactNode } from 'react'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { DEFAULT_SETTINGS, REMINDER_MODES, type NotifyMode, type NotifySettings, type PluginLanguage, type ReminderMode, type SoundId, type SoundLibrary } from '../types.ts'
 import {
   SCENARIO_IDS,
@@ -95,7 +95,7 @@ function Toggle(props: {
   desc?: string
   disabled?: boolean
   onChange: (checked: boolean) => void
-}): JSX.Element {
+}): ReactElement {
   return (
     <div className={props.disabled === true ? 'dsh_notify_row dsh_notify_rowDisabled' : 'dsh_notify_row'}>
       <input
@@ -123,7 +123,7 @@ function Collapse(props: {
   open: boolean
   onToggle: () => void
   children: ReactNode
-}): JSX.Element {
+}): ReactElement {
   return (
     <div className="dsh_notify_customRow dsh_notify_collapse">
       <button
@@ -269,7 +269,7 @@ const LANGUAGE_OPTIONS: readonly { readonly value: PluginLanguage; readonly labe
  * @param props - section props supplied by the settings slot.
  * @returns the rendered section.
  */
-export function NotifySettingsSection(props: NotifySectionProps): JSX.Element {
+export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
   const settings = useSyncExternalStore(props.store.subscribe, props.store.getSnapshot)
   // The plugin's own language: a store choice, or the DSH locale while it is
   // "auto". Subscribing to both is what makes the toggle (and a DSH language

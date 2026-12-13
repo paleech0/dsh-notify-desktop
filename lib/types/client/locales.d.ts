@@ -353,7 +353,7 @@ export declare const NS = "notify";
  * @returns the filled text.
  */
 export declare function fmt(template: string, params?: Record<string, string>): string;
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     interface LocaleNamespaceMap {
         /** The notification settings copy and toast titles. */
         [NS]: NotifyKey;
