@@ -131,6 +131,22 @@ export function isSoundOnly(settings: NotifySettings): boolean {
   return settings.mode === 'sound'
 }
 
+/**
+ * Whether this trigger from a subagent-origin session must stay silent.
+ *
+ * `all` never mutes; `silent` mutes every trigger (turn ends, approvals,
+ * questions — and the caller also drops the reminder for that session);
+ * `quiet` mutes only the finished turn, which is the burst this exists for.
+ * @param settings - the live settings.
+ * @param trigger - what raised the signal.
+ * @returns true when the signal must not become a toast.
+ */
+export function subagentMuted(settings: NotifySettings, trigger: NotifyTrigger): boolean {
+  if (settings.subagentMode === 'all') return false
+  if (settings.subagentMode === 'silent') return true
+  return trigger.kind === 'turn'
+}
+
 /** A decision to show one toast. */
 export interface NotifyDecision {
   /** The situation the signal belongs to. */
@@ -147,8 +163,29 @@ export interface DecisionInput {
   readonly trigger: NotifyTrigger
   /** The session the signal belongs to. */
   readonly sessionId: string
+  /**
+   * The session list row's `origin`; `'subagent'` marks a delegated child
+   * session (the sidebar hides those rows by the same field). Absent for an
+   * ordinary conversation and for a user's own fork.
+   */
+  readonly sessionOrigin?: 'subagent'
+  /**
+   * The session the user is currently viewing (the one they last opened in the
+   * sidebar), or undefined when that is not known. When it matches `sessionId`,
+   * the two viewed-session rules apply: the foreground toggle suppresses it while
+   * the window has focus, and a disabled viewed toggle suppresses it even in the
+   * background — because its outcome is on screen.
+   */
+  readonly activeSessionId?: string
   /** Whether the application window has focus. */
   readonly focused: boolean
+  /**
+   * Which delivery channel this decision is for. `'desktop'` (the default) reads
+   * the `notifyForeground` / `notifyViewedUnfocused` pair; `'push'` reads the
+   * independent `pushNotifyForeground` / `pushNotifyViewedUnfocused` pair, so the
+   * phone push can be configured apart from the desktop toast.
+   */
+  readonly channel?: 'desktop' | 'push'
   /** The de-duplication key for this exact signal. */
   readonly dedupeKey: string
   /** Injected clock (ms). */
@@ -171,10 +208,33 @@ export function decideNotification(input: DecisionInput): NotifyDecision | null 
     && trigger.mnemonIdleReview === true && settings.silenceMnemonIdleReview) return null
   const scenario = scenarioOfTrigger(trigger)
   if (!scenarioEnabled(settings, scenario)) return null
-  // ZCode's window suppression: while the harness window is focused the user is
-  // already in front of the app, so nothing toasts. 0.2.0-rc.2 exposes no
-  // "currently open session" signal, so the focused window is the whole input.
-  if (input.focused) return null
+  // A subagent session's finished turn is a step inside its parent turn: one
+  // delegation would otherwise raise a burst of toasts for work nobody asked to
+  // be told about. The chosen gear decides how far the muting goes; approvals
+  // and questions are only dropped in the `silent` gear.
+  if (input.sessionOrigin === 'subagent' && subagentMuted(settings, trigger)) return null
+  // Is this signal about the conversation the user is actually looking at? That
+  // is the one case this feature is about: a toast is redundant only when its own
+  // session is the one on screen. DSH exposes no "currently open session" signal,
+  // so `activeSessionId` is the last session opened in the sidebar; when tracking
+  // is unavailable it is undefined and both rules below no-op.
+  const viewed = input.activeSessionId !== undefined && input.sessionId === input.activeSessionId
+  // Foreground rule: when the session being notified *is* the one you are viewing
+  // and the window has focus, its outcome is already on screen, so stay silent.
+  // Non-viewed sessions still notify even while the window is focused — they are
+  // not on screen. Each channel opts out independently via its own toggle
+  // (desktop `notifyForeground`, push `pushNotifyForeground`).
+  const channel = input.channel ?? 'desktop'
+  const foregroundNoNotify = channel === 'push' ? settings.pushNotifyForeground : settings.notifyForeground
+  if (viewed && input.focused && foregroundNoNotify) return null
+  // The viewed-session rule is independent of the foreground rule: with its own
+  // toggle off, a viewed session is muted in the background too (and in the
+  // foreground, whether or not the foreground toggle is on). The UI only
+  // *displays* this toggle as greyed + checked while the foreground toggle is on
+  // (visual coupling, its stored value untouched), so the decision always reads
+  // the stored per-channel value on its own.
+  const viewedUnfocused = channel === 'push' ? settings.pushNotifyViewedUnfocused : settings.notifyViewedUnfocused
+  if (viewed && !viewedUnfocused) return null
   const window = input.dedupeWindowMs ?? DEDUPE_MS
   const seenAt = input.recent.get(input.dedupeKey)
   if (seenAt !== undefined && input.now - seenAt < window) return null

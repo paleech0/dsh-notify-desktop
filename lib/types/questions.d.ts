@@ -1,18 +1,9 @@
-/**
- * Host-side question observation.
- *
- * The host fires the `user-questions/request` waterfall for every question —
- * tool-call questions and service-level asks such as the plan review alike —
- * so a global listener here is the only seam that sees all of them. Detection
- * lives here; every notification decision stays in the client half, which owns
- * the focus state, the settings and the reminder bookkeeping.
- */
 import type { PendingKind } from './types.ts';
 /** One question as the host observed it, ready for the client to poll. */
 export interface QuestionRecord {
     /** Monotonic sequence, so a poller can tell new records from old ones. */
     readonly seq: number;
-    /** Identity for dedupe: the tool call id when there is one, else the question id. */
+    /** Identity for dedupe: the tool call id when there is one, else a stable question-derived key. */
     readonly key: string;
     /** The session the question belongs to ('' when the ask named no agent). */
     readonly sessionId: string;

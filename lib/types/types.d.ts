@@ -143,6 +143,25 @@ export type PluginLanguage = (typeof PLUGIN_LANGUAGES)[number];
 export declare const REMINDER_MODES: readonly ["once", "repeat", "sticky"];
 /** One reminder behaviour. */
 export type ReminderMode = (typeof REMINDER_MODES)[number];
+/**
+ * How a background subagent session's notifications are treated.
+ *
+ * A delegated subagent session is a step inside its parent turn, not a
+ * conversation of its own, and the projection seam delivers it like any other
+ * session — so one delegation that spawns N children would otherwise raise N
+ * completion toasts.
+ *
+ * `silent`: nothing at all from a child session — its finished turns, its
+ * approvals and questions, and the reminder are all dropped. The quietest
+ * gear; a child that really stops for an approval will sit there unheard.
+ * `quiet` (default): its finished turn stays silent, but its approvals,
+ * questions and reminder still notify.
+ * `all`: every child session notifies exactly like an ordinary conversation —
+ * the behaviour before this switch existed.
+ */
+export declare const SUBAGENT_MODES: readonly ["silent", "quiet", "all"];
+/** One subagent notification mode. */
+export type SubagentMode = (typeof SUBAGENT_MODES)[number];
 /** The built-in title: what the composed title was before templates existed. */
 export declare const DEFAULT_TITLE_TEMPLATE = "{\u5DE5\u4F5C\u533A} \u00B7 {\u72B6\u6001}";
 /** The built-in body: just the summary. */
@@ -179,12 +198,45 @@ export interface NotifySettings {
     readonly notifyAborted: boolean;
     readonly notifyBlocked: boolean;
     readonly notifyMaxTokens: boolean;
+    /** How a background subagent session's notifications are treated. */
+    readonly subagentMode: SubagentMode;
     /** Notify while a session waits for a tool-approval decision. */
     readonly notifyApproval: boolean;
     /** Notify while a session waits for an answer to a question. */
     readonly notifyQuestion: boolean;
     /** Notify while a session waits for a plan review. */
     readonly notifyPlanReview: boolean;
+    /**
+     * When on, the session you are currently viewing (the one you last opened in
+     * the sidebar) still notifies you when DSH is in the background, because you
+     * are not looking at it then. When off, that session is muted in every
+     * situation — its outcome is already on screen. The foreground case is already
+     * covered by the window-focus suppression: while DSH has focus nothing toasts,
+     * the viewed session included. The client learns which session is viewed by
+     * observing `openSession`; DSH exposes no "currently open session" signal.
+     */
+    readonly notifyViewedUnfocused: boolean;
+    /**
+     * When on (the default), nothing notifies while DSH is the foreground window:
+     * the outcome is already on screen, so a notification would duplicate what the
+     * user is looking at. Turning this off lets desktop notifications fire even
+     * while DSH holds focus. While this is on, the viewed-session toggle above is
+     * locked on (the UI shows it greyed and checked), because the only thing that
+     * mutes a viewed session then is this focus rule. The push channel carries its
+     * own copy under `pushNotifyForeground`.
+     */
+    readonly notifyForeground: boolean;
+    /**
+     * Push-specific copy of `notifyViewedUnfocused`: when off, a backgrounded
+     * viewed session is not pushed to the phone either. Locked on while
+     * `pushNotifyForeground` is on.
+     */
+    readonly pushNotifyViewedUnfocused: boolean;
+    /**
+     * Push-specific copy of `notifyForeground`: when on (the default), nothing is
+     * pushed while DSH is the foreground window.
+     */
+    readonly pushNotifyForeground: boolean;
     /** Minutes an unanswered blocking interaction may wait before one reminder. */
     readonly remindAfterMinutes: number;
     /** What that reminder does: once, repeating, or a toast that stays until dismissed. */

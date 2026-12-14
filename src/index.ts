@@ -32,6 +32,9 @@ import {
   REPORT_ROUTE,
   SILENCE_ROUTE,
   TEXT_TEMPLATES_ROUTE,
+  CHANNELS_ROUTE,
+  PUSH_ROUTE,
+  TEST_PUSH_ROUTE,
 } from './protocol.ts'
 import { questionRecordOf, trimQuestions, type QuestionRecord } from './questions.ts'
 import { parseEventWavs } from './event-wav.ts'
@@ -40,6 +43,10 @@ import { deleteTextTemplate, readTextLibrary, saveTextTemplate } from './text-st
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { AUMID_OVERRIDE_ENV, aumidCandidates, parseAumidLine } from './aumid.ts'
 import { notifyProjection } from './projection.ts'
+import { deleteChannel, readChannels, saveChannel } from './channels-store.ts'
+import { publicChannel } from './channels.ts'
+import { dispatchChannels, sendToChannel, testAllChannels } from './channel-send.ts'
+import type { PushMessage } from './channels.ts'
 
 /** Cordis plugin name (the Loader entry and the client bundle id). */
 export const name = 'dsh-notify-desktop'
@@ -569,22 +576,103 @@ export function renameSound(id: unknown, raw: unknown): { name: string } | { pro
 }
 
 /**
- * Read a request body as UTF-8 text.
- * @param req - the raw request.
- * @param done - called once with the whole body ('' when it could not be read).
+ * The hard cap on one request body (bytes of UTF-8 text).
+ *
+ * The push route's message and the channel save route's channel record are both
+ * small by design; 256 KiB is far beyond any legitimate use while still small
+ * enough that a hostile or buggy caller cannot make the host buffer an
+ * unbounded body. The limit is enforced while streaming, not by trusting
+ * `Content-Length`.
  */
-function readBody(req: IncomingMessage, done: (body: string) => void): void {
+export const MAX_BODY_BYTES = 256 * 1024
+
+/**
+ * How reading a request body ended.
+ *
+ * The caller's `done` receives exactly one of these: the full body, or the
+ * failure that stopped the read. `too-large` and `stream-error` are distinct so
+ * the parser can answer each with the right status instead of collapsing both
+ * into one "invalid" answer.
+ */
+export type BodyReadOutcome =
+  | { readonly ok: true; readonly body: string }
+  | { readonly ok: false; readonly problem: 'too-large' | 'stream-error' }
+
+/**
+ * Read a request body as UTF-8 text, bounded while streaming.
+ *
+ * Once the body exceeds {@link MAX_BODY_BYTES} the request is abandoned: the
+ * remaining chunks are discarded rather than buffered, and the caller's `done`
+ * receives `{ ok: false, problem: 'too-large' }` so it can answer a 413. The
+ * connection is not destroyed here — the caller still owns the response — but no
+ * more data is accumulated. A stream that errors before it ends reports
+ * `'stream-error'`.
+ * @param req - the raw request.
+ * @param done - called once with the read outcome.
+ */
+function readBody(req: IncomingMessage, done: (outcome: BodyReadOutcome) => void): void {
   let body = ''
+  let overflow = false
   req.setEncoding('utf8')
   req.on('data', chunk => {
+    if (overflow) return
     body += String(chunk)
+    if (Buffer.byteLength(body, 'utf8') > MAX_BODY_BYTES) {
+      overflow = true
+      body = ''
+    }
   })
   req.on('end', () => {
-    done(body)
+    done(overflow ? { ok: false, problem: 'too-large' } : { ok: true, body })
   })
   req.on('error', () => {
-    done('')
+    done({ ok: false, problem: 'stream-error' })
   })
+}
+
+/**
+ * The outcome of parsing one request body.
+ *
+ * This is the one place the four possible results are told apart: a successful
+ * parse of *any* JSON value (JSON `null` included), a malformed body, a body
+ * over {@link MAX_BODY_BYTES}, and a body whose stream failed. A handler can
+ * therefore never mistake `null` — a legal JSON value — for a parse failure, and
+ * never write a second response after the parser already answered one.
+ */
+export type BodyParseResult =
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly problem: 'too-large' | 'malformed-json' | 'stream-error' }
+
+/**
+ * Parse a request body's JSON, or answer the refusal and return the failure.
+ *
+ * On any failure this writes exactly one response (413 for an oversized body,
+ * 400 for malformed JSON or a stream error) and returns `{ ok: false }`, so the
+ * caller must stop immediately — the parser owns the response now. On success it
+ * returns `{ ok: true, value }` with `value` being whatever JSON held, `null`
+ * included, and writes nothing; the caller owns the response from there.
+ * @param outcome - the read outcome from {@link readBody}.
+ * @param res - the response to answer a refusal on.
+ * @returns the parse result.
+ */
+export function parseJsonBody(outcome: BodyReadOutcome, res: ServerResponse): BodyParseResult {
+  if (!outcome.ok) {
+    res.writeHead(outcome.problem === 'too-large' ? 413 : 400, { 'content-type': 'application/json; charset=utf-8' })
+    res.end(JSON.stringify({ ok: false, problem: outcome.problem }))
+    return { ok: false, problem: outcome.problem }
+  }
+  try {
+    return { ok: true, value: JSON.parse(outcome.body) }
+  } catch {
+    res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+    res.end(JSON.stringify({ ok: false, problem: 'malformed-json' }))
+    return { ok: false, problem: 'malformed-json' }
+  }
+}
+
+/** Whether a value is a plain non-array object (the only JSON shape a route body may be). */
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 /**
@@ -610,6 +698,10 @@ function handleSoundLibrary(req: IncomingMessage, res: ServerResponse): void {
 
 /**
  * Answer the import route: copy one picked file into the custom folder.
+ *
+ * The body must be an object carrying a string `file`; any other JSON value
+ * (null, an array, a string, a number) is not a usable request and is answered
+ * with a single 400 before any filesystem work happens.
  * @param req - the raw request (JSON body: { file }).
  * @param res - the raw response.
  */
@@ -619,15 +711,15 @@ function handleImportSound(req: IncomingMessage, res: ServerResponse): void {
     res.end()
     return
   }
-  readBody(req, body => {
-    let file = ''
-    try {
-      const parsed = JSON.parse(body) as { file?: unknown }
-      if (typeof parsed.file === 'string') file = parsed.file
-    } catch {
-      // Treated as a missing path below.
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
+    if (!isObject(parsed.value) || typeof parsed.value.file !== 'string') {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'invalid-body' }))
+      return
     }
-    const result = importSound(file)
+    const result = importSound(parsed.value.file)
     note('import sound: ' + ('name' in result ? result.name : result.error))
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify(result))
@@ -636,6 +728,9 @@ function handleImportSound(req: IncomingMessage, res: ServerResponse): void {
 
 /**
  * Answer the delete route: drop one imported custom sound.
+ *
+ * The body must be an object carrying a string `id`; any other JSON value is a
+ * single 400 before any filesystem work happens.
  * @param req - the raw request (JSON body: { id }).
  * @param res - the raw response.
  */
@@ -645,21 +740,25 @@ function handleDeleteSound(req: IncomingMessage, res: ServerResponse): void {
     res.end()
     return
   }
-  readBody(req, body => {
-    let id: unknown = ''
-    try {
-      id = (JSON.parse(body) as { id?: unknown }).id
-    } catch {
-      // A malformed body simply fails the delete.
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
+    if (!isObject(parsed.value) || typeof parsed.value.id !== 'string') {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'invalid-body' }))
+      return
     }
-    const ok = deleteSound(id)
-    note('delete sound: ' + String(id) + ' -> ' + String(ok))
+    const ok = deleteSound(parsed.value.id)
+    note('delete sound: ' + parsed.value.id + ' -> ' + String(ok))
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify({ ok }))
   })
 }
 /**
  * Answer the rename route: give one imported custom sound a new display name.
+ *
+ * The body must be an object carrying string `id` and `name`; any other JSON
+ * value is a single 400 before any filesystem work happens.
  * @param req - the raw request (JSON body: { id, name }).
  * @param res - the raw response.
  */
@@ -669,19 +768,17 @@ function handleRenameSound(req: IncomingMessage, res: ServerResponse): void {
     res.end()
     return
   }
-  readBody(req, body => {
-    let id: unknown = ''
-    let name: unknown = ''
-    try {
-      const parsed = JSON.parse(body) as { id?: unknown; name?: unknown }
-      id = parsed.id
-      name = parsed.name
-    } catch {
-      // A malformed body fails below.
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
+    if (!isObject(parsed.value) || typeof parsed.value.id !== 'string' || typeof parsed.value.name !== 'string') {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'invalid-body' }))
+      return
     }
-    const result = renameSound(id, name)
+    const result = renameSound(parsed.value.id, parsed.value.name)
     const ok = 'name' in result
-    note('rename sound: ' + String(id) + ' -> ' + String(name) + ' = ' + String(ok))
+    note('rename sound: ' + parsed.value.id + ' -> ' + parsed.value.name + ' = ' + String(ok))
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify(ok ? { ok: true, name: result.name } : { ok: false, problem: result.problem }))
   })
@@ -747,6 +844,207 @@ function appDataRoot(): string {
   return process.env['LOCALAPPDATA'] ?? process.env['TEMP'] ?? '.'
 }
 
+/** The fixed message the "test channel" button pushes. */
+function testPushMessage(): PushMessage {
+  return {
+    title: 'DSH 外部推送测试',
+    body: '看到这条说明这个外部推送渠道配置正常。',
+    level: 'info',
+    scenario: 'test',
+    source: '',
+    timestamp: Date.now(),
+    vars: { '工作区': '示例工作区', '状态': '测试', '内容': '这是一条测试通知', '分钟': '' },
+  }
+}
+
+/**
+ * Coerce a parsed JSON body into a PushMessage, or null when it is not a usable
+ * message.
+ *
+ * The push route must not deliver a notification for a structurally invalid
+ * request: a malformed body previously degraded to an empty title/body that
+ * still dispatched to every channel. Field types are checked strictly and field
+ * lengths are bounded to what a toast could plausibly carry.
+ * @param parsed - the parsed request body.
+ * @returns the message, or null when the body is invalid.
+ */
+export function pushMessageOf(parsed: unknown): PushMessage | null {
+  if (!isObject(parsed)) return null
+  const title = typeof parsed['title'] === 'string' ? parsed['title'] : ''
+  const body = typeof parsed['body'] === 'string' ? parsed['body'] : ''
+  if (title === '' && body === '') return null
+  // A toast body is bounded in the renderer to a few hundred characters, and a
+  // channel template can only reference these values; 4 KiB each is generous and
+  // keeps a hostile caller from pushing a multi-megabyte string through every
+  // channel and into an external service.
+  const bounded = (value: string, limit: number): string => value.slice(0, limit)
+  const level = parsed['level'] === 'error' ? 'error' : parsed['level'] === 'warning' ? 'warning' : 'info'
+  const rawVars = parsed['vars']
+  const vars: Record<string, string> = {}
+  if (isObject(rawVars)) {
+    for (const [key, value] of Object.entries(rawVars)) {
+      if (typeof value === 'string' && vars[key] === undefined) vars[key] = bounded(value, 1024)
+    }
+  }
+  const scenario = typeof parsed['scenario'] === 'string' ? parsed['scenario'] : ''
+  const source = typeof parsed['source'] === 'string' ? parsed['source'] : ''
+  const timestamp = typeof parsed['timestamp'] === 'number' && Number.isFinite(parsed['timestamp']) ? parsed['timestamp'] : Date.now()
+  return {
+    title: bounded(title, 2048),
+    body: bounded(body, 4096),
+    level,
+    scenario: bounded(scenario, 64),
+    source: bounded(source, 2048),
+    timestamp,
+    vars,
+  }
+}
+
+/**
+ * The external-push channel route: GET lists every channel, POST saves or
+ * deletes one and answers with the whole list.
+ *
+ * Secret fields never reach the renderer: the response carries each channel's
+ * public view (secrets replaced by a `secretConfigured` marker), so a page
+ * script cannot read a stored token out of the DOM or state. The host keeps the
+ * real values in `channels.json` and re-applies them when an edit leaves a
+ * secret field blank.
+ * @param req - the raw request.
+ * @param res - the raw response.
+ */
+function handleChannels(req: IncomingMessage, res: ServerResponse): void {
+  const root = appDataRoot()
+  if (req.method === 'GET') {
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+    res.end(JSON.stringify({ channels: readChannels(root).map(publicChannel) }))
+    return
+  }
+  if (req.method !== 'POST' || req.headers[FOCUS_HEADER] === undefined) {
+    res.writeHead(405)
+    res.end()
+    return
+  }
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
+    if (!isObject(parsed.value)) {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'malformed-json' }))
+      return
+    }
+    if (parsed.value.action === 'delete') {
+      const result = deleteChannel(root, parsed.value.id)
+      note('delete channel: ' + String(parsed.value.id) + ' -> ' + String(result.ok))
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify(result.ok
+        ? { ok: true, channels: result.channels.map(publicChannel) }
+        : { ok: false, problem: result.problem }))
+      return
+    }
+    // The renderer posts `clearKeys` at the top level of the save envelope, but
+    // `saveChannel` reads it from the channel candidate it is given. Fold the
+    // top-level `clearKeys` into the candidate so the explicit "clear secret"
+    // action actually reaches `candidateOf` — the UI's clear request was
+    // silently dropped before, and `withPreservedSecrets` restored the old value.
+    const channelData = parsed.value.clearKeys === undefined || !isObject(parsed.value.channel)
+      ? parsed.value.channel
+      : { ...parsed.value.channel, clearKeys: parsed.value.clearKeys }
+    const result = saveChannel(root, channelData)
+    note('save channel: ' + (result.ok ? result.channel.id : result.problem))
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+    res.end(JSON.stringify(result.ok
+      ? { ok: true, channels: result.channels.map(publicChannel), channel: publicChannel(result.channel) }
+      : { ok: false, problem: result.problem, ...(result.missing === undefined ? {} : { missing: result.missing }) }))
+  })
+}
+
+/**
+ * The push route: deliver one notification to every enabled channel.
+ * @param req - the raw request (JSON body: { title, body, level, scenario, source, timestamp }).
+ * @param res - the raw response ({ receipts }).
+ */
+function handlePush(req: IncomingMessage, res: ServerResponse): void {
+  if (req.method !== 'POST' || req.headers[FOCUS_HEADER] === undefined) {
+    res.writeHead(405)
+    res.end()
+    return
+  }
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
+    const message = pushMessageOf(parsed.value)
+    if (message === null) {
+      // An invalid request must not deliver anything: a malformed body used to
+      // degrade to an empty notification that still dispatched to every channel.
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'invalid-message', receipts: [] }))
+      return
+    }
+    void dispatchChannels(readChannels(appDataRoot()), message).then(receipts => {
+      note('push: ' + String(receipts.filter(entry => entry.ok).length) + '/' + String(receipts.length) + ' ok')
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ receipts }))
+    }, error => {
+      note('push failed: ' + String(error))
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ receipts: [] }))
+    })
+  })
+}
+
+/**
+ * The test route: deliver a fixed message to one channel (by id) or all enabled.
+ * @param req - the raw request (JSON body: { id? }).
+ * @param res - the raw response ({ receipts }).
+ */
+function handleTestPush(req: IncomingMessage, res: ServerResponse): void {
+  if (req.method !== 'POST' || req.headers[FOCUS_HEADER] === undefined) {
+    res.writeHead(405)
+    res.end()
+    return
+  }
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
+    // The test-push body is `{ id?: string }`. Anything that is not an object,
+    // or carries a non-string id, is invalid — a JSON null or a bare string must
+    // never degrade to "test all enabled channels".
+    if (!isObject(parsed.value)) {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'invalid-body', receipts: [] }))
+      return
+    }
+    if (parsed.value.id !== undefined && typeof parsed.value.id !== 'string') {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'invalid-body', receipts: [] }))
+      return
+    }
+    const id = typeof parsed.value.id === 'string' ? parsed.value.id : ''
+    const message = testPushMessage()
+    const channels = readChannels(appDataRoot())
+    // Test-all selects on `enabled` alone and bypasses the production scenario
+    // whitelist: a channel configured only for `error` must still be reachable
+    // by "test all enabled channels". The single-channel test below keeps its
+    // explicit behaviour (it reaches a disabled channel the user picked).
+    const task = id === ''
+      ? testAllChannels(channels, message)
+      : (() => {
+        const target = channels.find(channel => channel.id === id)
+        // A single test reaches a disabled channel too, so the user can verify it
+        // before switching it on.
+        return target === undefined ? Promise.resolve([]) : Promise.all([sendToChannel(target, message)])
+      })()
+    void task.then(receipts => {
+      note('test push: ' + String(receipts.filter(entry => entry.ok).length) + '/' + String(receipts.length) + ' ok')
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ receipts }))
+    }, () => {
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ receipts: [] }))
+    })
+  })
+}
+
 /**
  * Answer the text-template route: GET returns every situation's library, POST
  * saves or deletes one entry and answers with the whole library.
@@ -769,24 +1067,25 @@ function handleTextTemplates(req: IncomingMessage, res: ServerResponse): void {
     res.end()
     return
   }
-  readBody(req, body => {
-    let parsed: { action?: unknown; scenario?: unknown; id?: unknown; template?: unknown } = {}
-    try {
-      parsed = JSON.parse(body) as typeof parsed
-    } catch {
-      // A malformed body is answered as a missing template below.
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
+    if (!isObject(parsed.value)) {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'malformed-json' }))
+      return
     }
-    if (parsed.action === 'delete') {
-      const result = deleteTextTemplate(root, parsed.scenario, parsed.id)
-      note('delete text: ' + String(parsed.scenario) + ' ' + String(parsed.id) + ' -> ' + String(result.ok))
+    if (parsed.value.action === 'delete') {
+      const result = deleteTextTemplate(root, parsed.value.scenario, parsed.value.id)
+      note('delete text: ' + String(parsed.value.scenario) + ' ' + String(parsed.value.id) + ' -> ' + String(result.ok))
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify(result.ok
         ? { ok: true, library: result.library }
         : { ok: false, problem: result.problem }))
       return
     }
-    const result = saveTextTemplate(root, parsed.scenario, parsed.template, parsed.id)
-    note('save text: ' + String(parsed.scenario) + ' -> ' + (result.ok ? result.template.id : result.problem))
+    const result = saveTextTemplate(root, parsed.value.scenario, parsed.value.template, parsed.value.id)
+    note('save text: ' + String(parsed.value.scenario) + ' -> ' + (result.ok ? result.template.id : result.problem))
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify(result.ok
       ? { ok: true, library: result.library, template: result.template }
@@ -1095,8 +1394,17 @@ function handleHostToast(req: IncomingMessage, res: ServerResponse): void {
     return
   }
   let body = ''
+  // `setEncoding('utf8')` makes Node decode each incoming Buffer through a
+  // `StringDecoder`, so a multi-byte UTF-8 character split across two HTTP
+  // chunks is reassembled correctly — appending `String(chunk)` per Buffer
+  // independently would mangle Chinese text and diagnostics. The size limit
+  // stays a character budget; a chunk larger than the remaining budget is
+  // truncated to it rather than allowed to overflow.
+  req.setEncoding('utf8')
   req.on('data', chunk => {
-    if (body.length < 8192) body += String(chunk)
+    if (body.length >= 8192) return
+    body += String(chunk)
+    if (body.length > 8192) body = body.slice(0, 8192)
   })
   req.on('end', () => {
     try {
@@ -1228,13 +1536,17 @@ function handleSound(req: IncomingMessage, res: ServerResponse): void {
     res.end()
     return
   }
-  readBody(req, body => {
-    let sound: unknown = undefined
-    try {
-      sound = (JSON.parse(body) as { sound?: unknown }).sound
-    } catch {
-      // Treated as an unknown id below, which falls back to the default event.
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
+    // The sound body is `{ sound?: string | boolean }`. A JSON null, array or
+    // string is not a usable request; only an object may name a sound.
+    if (!isObject(parsed.value)) {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'invalid-body' }))
+      return
     }
+    const sound: unknown = parsed.value.sound
     const chosen = hostSoundOf(sound)
     if (chosen.wav !== undefined) {
       playHostSound(chosen)
@@ -1274,8 +1586,14 @@ function handleReport(req: IncomingMessage, res: ServerResponse): void {
     return
   }
   let body = ''
+  // Same `StringDecoder` requirement as `handleHostToast`: a multi-byte UTF-8
+  // character split across chunks must be decoded as one unit, and the size
+  // budget must hold even when one chunk is larger than what remains.
+  req.setEncoding('utf8')
   req.on('data', chunk => {
-    if (body.length < 2048) body += String(chunk)
+    if (body.length >= 2048) return
+    body += String(chunk)
+    if (body.length > 2048) body = body.slice(0, 2048)
   })
   req.on('end', () => {
     const stamp = new Date().toISOString().slice(11, 19)
@@ -1447,6 +1765,18 @@ export async function apply(ctx: Context): Promise<void> {
     scoped.effect(
       () => scoped.webServer.register({ kind: 'exact', path: TEXT_TEMPLATES_ROUTE, handler: handleTextTemplates }),
       'dsh-notify-desktop: text template route',
+    )
+    scoped.effect(
+      () => scoped.webServer.register({ kind: 'exact', path: CHANNELS_ROUTE, handler: handleChannels }),
+      'dsh-notify-desktop: channels route',
+    )
+    scoped.effect(
+      () => scoped.webServer.register({ kind: 'exact', path: PUSH_ROUTE, handler: handlePush }),
+      'dsh-notify-desktop: push route',
+    )
+    scoped.effect(
+      () => scoped.webServer.register({ kind: 'exact', path: TEST_PUSH_ROUTE, handler: handleTestPush }),
+      'dsh-notify-desktop: test push route',
     )
     scoped.effect(
       () => scoped.webServer.register({
