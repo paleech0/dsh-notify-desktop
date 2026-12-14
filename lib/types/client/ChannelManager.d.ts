@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 /** The translator the card needs (string keys keep the catalogue decoupled). */
 type Translate = (key: string, params?: Record<string, string>) => string;
 /**
@@ -7,5 +8,5 @@ type Translate = (key: string, params?: Record<string, string>) => string;
  */
 export declare function ChannelManager(props: {
     readonly t: Translate;
-}): JSX.Element;
+}): ReactElement;
 export {};

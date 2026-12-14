@@ -62,6 +62,45 @@ export interface ChannelConfig {
     /** Send markdown where the channel supports it (企业微信 / 钉钉 / 飞书). */
     readonly markdown: boolean;
 }
+/** The field keys of one channel type that hold a secret (a token/password). */
+export declare function secretFieldKeys(type: ChannelType): readonly string[];
+/**
+ * The renderer-safe view of one channel.
+ *
+ * Secret fields never reach the renderer as their value: the host only reports
+ * whether each one is configured, so the UI can show "secret set" without ever
+ * placing the token in page memory. Non-secret fields ride through untouched.
+ */
+export interface ChannelPublic {
+    readonly id: string;
+    readonly type: ChannelType;
+    readonly enabled: boolean;
+    readonly label: string;
+    /** Non-secret fields only. */
+    readonly fields: Readonly<Record<string, string>>;
+    /** Secret field key → whether a value is stored host-side. */
+    readonly secretConfigured: Readonly<Record<string, boolean>>;
+    readonly scenarios: readonly string[];
+    readonly titleTemplate: string;
+    readonly bodyTemplate: string;
+    readonly markdown: boolean;
+}
+/** Build the public view of one channel, replacing secret values with markers. */
+export declare function publicChannel(channel: ChannelConfig): ChannelPublic;
+/**
+ * Re-apply host-side secrets to a channel being edited.
+ *
+ * The renderer never sends a secret value back. When the posted `fields` leave a
+ * secret key empty but the existing stored channel has a value, the stored value
+ * is preserved (so editing the label does not erase the token). To *clear* a
+ * secret the renderer names the key in `clearKeys`, which forces the empty
+ * value through instead of preserving.
+ * @param channel - the normalized channel from the renderer.
+ * @param existing - the currently stored channel, when this is an edit.
+ * @param clearKeys - secret keys the renderer explicitly asked to clear.
+ * @returns the channel with preserved (or cleared) secrets.
+ */
+export declare function withPreservedSecrets(channel: ChannelConfig, existing: ChannelConfig | undefined, clearKeys?: readonly string[]): ChannelConfig;
 /** One message to push out through the channels. */
 export interface PushMessage {
     /** Short title (the toast title). */

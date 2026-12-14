@@ -20,6 +20,7 @@ import {
   isChannelType,
   missingRequiredFields,
   normalizeChannel,
+  withPreservedSecrets,
   type ChannelConfig,
 } from './channels.ts'
 
@@ -119,14 +120,26 @@ export type ChannelDeleteResult =
   | { readonly ok: false; readonly problem: ChannelStoreProblem }
 
 /** Build a normalized candidate (generating an id for a new channel). */
-function candidateOf(raw: unknown): ChannelConfig | { problem: ChannelStoreProblem; missing?: string[] } {
+function candidateOf(raw: unknown, existing: ChannelConfig | undefined = undefined): ChannelConfig | { problem: ChannelStoreProblem; missing?: string[] } {
   if (raw === null || typeof raw !== 'object') return { problem: 'type' }
   const record = raw as Record<string, unknown>
   if (!isChannelType(record['type'])) return { problem: 'type' }
   const id = isChannelId(record['id']) ? record['id'] : CHANNEL_ID_PREFIX + randomUUID().replace(/-/g, '').slice(0, 12)
-  const channel = normalizeChannel({ ...record, id })
+  let channel = normalizeChannel({ ...record, id })
   if (channel === null) return { problem: 'type' }
-  const missing = missingRequiredFields(channel)
+  const clearKeys = typeof record['clearKeys'] === 'object' && record['clearKeys'] !== null && !Array.isArray(record['clearKeys'])
+    ? (record['clearKeys'] as Record<string, unknown>)
+    : undefined
+  const clear = clearKeys === undefined ? [] : Object.keys(clearKeys).filter(key => clearKeys[key] === true)
+  // Restore stored secrets first (the renderer never knows them), so a blank
+  // required secret field an edit left untouched still passes the check.
+  if (existing !== undefined) {
+    channel = withPreservedSecrets(channel, existing, clear)
+  }
+  // An explicitly cleared secret is exempt from the required check: the user
+  // knowingly emptied it, and delivery will fail with a clear "missing" error
+  // instead of silently keeping a value they asked to remove.
+  const missing = missingRequiredFields(channel).filter(key => !clear.includes(key))
   if (missing.length > 0) return { problem: 'fields', missing }
   return channel
 }
@@ -134,31 +147,43 @@ function candidateOf(raw: unknown): ChannelConfig | { problem: ChannelStoreProbl
 /**
  * Save one channel: replace an existing entry by id, or add a new one while the
  * list still has room. Required fields are enforced here, at the host, so an
- * out-of-date renderer cannot store an unusable channel.
+ * out-of-date renderer cannot store an unusable channel. A required *secret*
+ * field that an edit left blank is satisfied by the stored value, so renaming a
+ * channel never fails just because the renderer does not know the token.
  * @param root - the app-data root.
  * @param raw - the channel the renderer posted.
  * @returns the new list, or the reason it was refused.
  */
 export function saveChannel(root: string, raw: unknown): ChannelSaveResult {
-  const candidate = candidateOf(raw)
+  const channels = readChannels(root)
+  // Read the existing channel (when this is an edit) before validating, so a
+  // required secret field that the renderer left blank can be filled from the
+  // stored value and still pass the required-field check.
+  const existingId = raw !== null && typeof raw === 'object'
+    ? (raw as Record<string, unknown>)['id']
+    : undefined
+  const existing = typeof existingId === 'string' ? channels.find(entry => entry.id === existingId) : undefined
+  const candidate = candidateOf(raw, existing)
   if ('problem' in candidate) {
     return candidate.missing === undefined
       ? { ok: false, problem: candidate.problem }
       : { ok: false, problem: candidate.problem, missing: candidate.missing }
   }
   const channel = candidate
-  const channels = readChannels(root)
   const index = channels.findIndex(entry => entry.id === channel.id)
   let next: ChannelConfig[]
+  let saved: ChannelConfig
   if (index >= 0) {
     next = [...channels]
     next[index] = channel
+    saved = channel
   } else {
     if (channels.length >= CHANNEL_LIMIT) return { ok: false, problem: 'limit' }
     next = [...channels, channel]
+    saved = channel
   }
   if (!writeChannels(root, next)) return { ok: false, problem: 'io' }
-  return { ok: true, channels: next, channel }
+  return { ok: true, channels: next, channel: saved }
 }
 
 /**

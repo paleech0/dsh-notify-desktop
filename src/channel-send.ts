@@ -47,6 +47,8 @@ export interface DispatchOptions {
   readonly now?: number
   /** Test seam: replace the real SMTP delivery. */
   readonly smtpDeliver?: (channel: ChannelConfig, message: PushMessage) => Promise<void>
+  /** Test seam: an abortable fetch (the default uses AbortController + fetch). */
+  readonly fetchWithSignal?: (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal }) => Promise<FetchResponseLike>
 }
 
 /** One prepared HTTP request plus its business-code check. */
@@ -559,6 +561,54 @@ export interface SmtpPlan {
   readonly data: string
 }
 
+/**
+ * Reject a mailbox value that could inject an SMTP command or an RFC822 header.
+ *
+ * `from` and `to` are interpolated into three places that must stay one line
+ * each: the RFC822 `From:` / `To:` headers, the SMTP `MAIL FROM:<...>` command,
+ * and every `RCPT TO:<...>` command. A CR or LF lets a malicious configuration
+ * forge an extra SMTP command (e.g. `\r\nRCPT TO:<victim>`) or an extra header
+ * (e.g. `\r\nBcc: <victim>`). NUL and other C0 controls are rejected for the
+ * same reason, plus the address must look like an actual mailbox so an angle
+ * bracket or a stray space cannot break out of `<...>`.
+ * @param value - the address to validate.
+ * @returns the trimmed address.
+ * @throws {ChannelBuildError} when the value is not a single safe mailbox.
+ */
+function safeMailbox(value: string): string {
+  const mailbox = value.trim()
+  if (mailbox === '') throw new ChannelBuildError('empty mailbox')
+  if (/[\r\n\0-\x1f\x7f]/.test(mailbox)) {
+    throw new ChannelBuildError('mailbox contains a control character or line break')
+  }
+  // A mailbox is either `local@domain` or `Display Name <local@domain>`. The
+  // RFC822 grammar allows a display name, but only one address may appear, and
+  // the address part must not carry an angle bracket of its own.
+  const angle = /^([^<>]*)<([^<>]+)>$/.exec(mailbox)
+  const core = angle === null ? mailbox : angle[2] ?? ''
+  if (core === '' || core.includes('<') || core.includes('>')) throw new ChannelBuildError('mailbox has a malformed address part')
+  const at = core.lastIndexOf('@')
+  if (at <= 0 || at >= core.length - 1) throw new ChannelBuildError('mailbox is not an email address')
+  // No space or another bracket can leak into the SMTP command path; the
+  // display-name form is safe only when the address part is clean and the name
+  // carries no quote or control.
+  if (/\s/.test(core)) throw new ChannelBuildError('mailbox address part contains whitespace')
+  if (angle !== null && /["\\\r\n]/.test(angle[1] ?? '')) {
+    throw new ChannelBuildError('mailbox display name is malformed')
+  }
+  return mailbox
+}
+
+/** Split a recipient list into validated individual mailboxes. */
+function safeRecipients(value: string): string[] {
+  const parts = value
+    .split(/[,;]/)
+    .map(part => part.trim())
+    .filter(part => part !== '')
+  if (parts.length === 0) throw new ChannelBuildError('no recipient')
+  return parts.map(safeMailbox)
+}
+
 /** base64 one UTF-8 string, wrapped at 76 chars for the body. */
 function wrapBase64(text: string): string {
   return Buffer.from(text, 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n')
@@ -577,12 +627,8 @@ export function buildSmtpPlan(channel: ChannelConfig, message: PushMessage): Smt
   const port = Number(need(channel, 'port', 'smtp port'))
   if (!Number.isFinite(port) || port < 1 || port > 65535) throw new ChannelBuildError('bad smtp port')
   const secure = f('secure') === 'starttls' ? 'starttls' : f('secure') === 'none' ? 'none' : 'ssl'
-  const from = need(channel, 'from', 'from address')
-  const to = need(channel, 'to', 'to address')
-    .split(/[,;]/)
-    .map(part => part.trim())
-    .filter(part => part !== '')
-  if (to.length === 0) throw new ChannelBuildError('no recipient')
+  const from = safeMailbox(need(channel, 'from', 'from address'))
+  const to = safeRecipients(need(channel, 'to', 'to address'))
   const user = f('user')
   const pass = f('pass')
   const headers = [
@@ -613,6 +659,7 @@ class SmtpSession {
   private replies: string[] = []
   private waiter: { resolve: (reply: string) => void; reject: (error: Error) => void } | null = null
   private failure: Error | null = null
+  private closed = false
 
   constructor(socket: Socket) {
     this.socket = socket
@@ -659,6 +706,7 @@ class SmtpSession {
   }
 
   private onClose = (): void => {
+    this.closed = true
     this.fail(new Error('connection closed by server'))
   }
 
@@ -691,26 +739,50 @@ class SmtpSession {
     if (!reply.startsWith(expect)) throw new Error('smtp: expected ' + expect + ', got ' + reply)
   }
 
-  /** Upgrade the plain connection to TLS (the STARTTLS handshake). */
+  /**
+   * Upgrade the plain connection to TLS (the STARTTLS handshake).
+   *
+   * On any failure the *new* secure socket is destroyed and the plain one is
+   * closed too, so neither half of the connection survives detached and the
+   * caller's timeout cannot leave an orphaned socket holding the server open.
+   */
   async upgradeTls(host: string): Promise<void> {
     const plain = this.socket
     this.detach(plain)
     const secure = tlsConnect({ socket: plain, host, servername: host })
     this.socket = secure
-    await new Promise<void>((resolve, reject) => {
-      secure.once('secureConnect', () => resolve())
-      secure.once('error', (error: Error) => reject(error))
-    })
+    try {
+      await new Promise<void>((resolve, reject) => {
+        secure.once('secureConnect', () => resolve())
+        secure.once('error', (error: Error) => reject(error))
+      })
+    } catch (error) {
+      secure.destroy()
+      plain.destroy()
+      throw error
+    }
     this.attach(secure)
   }
 
   end(): void {
     this.socket.end()
   }
+
+  /**
+   * Tear the connection down hard (the timeout path). Destroys the socket so the
+   * underlying handle closes even while the server is mid-reply, and rejects any
+   * waiter so the awaiting command returns immediately.
+   */
+  destroy(): void {
+    if (this.closed) return
+    this.closed = true
+    this.socket.destroy()
+    this.fail(new Error('smtp: cancelled by timeout'))
+  }
 }
 
 /** Connect and deliver one SMTP message. */
-async function deliverSmtp(plan: SmtpPlan): Promise<void> {
+async function deliverSmtp(plan: SmtpPlan, onCancel?: (cancel: () => void) => void): Promise<void> {
   const socket = plan.secure === 'ssl'
     ? tlsConnect({ host: plan.host, port: plan.port })
     : netConnect({ host: plan.host, port: plan.port })
@@ -719,6 +791,7 @@ async function deliverSmtp(plan: SmtpPlan): Promise<void> {
     socket.once('error', (error: Error) => reject(error))
   })
   const session = new SmtpSession(socket)
+  onCancel?.(() => session.destroy())
   try {
     const greeting = await session.readReply()
     if (!greeting.startsWith('220')) throw new Error('smtp: bad greeting ' + greeting)
@@ -746,8 +819,8 @@ async function deliverSmtp(plan: SmtpPlan): Promise<void> {
 }
 
 /** The default SMTP delivery (overridable by `options.smtpDeliver`). */
-async function defaultSmtpDeliver(channel: ChannelConfig, message: PushMessage): Promise<void> {
-  await deliverSmtp(buildSmtpPlan(channel, message))
+async function defaultSmtpDeliver(channel: ChannelConfig, message: PushMessage, onCancel?: (cancel: () => void) => void): Promise<void> {
+  await deliverSmtp(buildSmtpPlan(channel, message), onCancel)
 }
 
 /** Parse a response body as JSON (null when it is not JSON). */
@@ -761,10 +834,14 @@ async function readJson(response: FetchResponseLike): Promise<unknown> {
   }
 }
 
-/** Race a promise against a timeout. */
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+/** Race a promise against a timeout, tearing the operation down on expiry. */
+function withTimeout<T>(promise: Promise<T>, ms: number, cancel?: () => void): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('timeout after ' + String(ms) + 'ms')), ms)
+    timer = setTimeout(() => {
+      cancel?.()
+      reject(new Error('timeout after ' + String(ms) + 'ms'))
+    }, ms)
     promise.then(value => {
       clearTimeout(timer)
       resolve(value)
@@ -800,16 +877,37 @@ export async function sendToChannel(
     const effective = effectiveMessage(channel, message)
     if (channel.type === 'smtp') {
       const deliver = options.smtpDeliver ?? defaultSmtpDeliver
-      await withTimeout(deliver(channel, effective), timeoutMs)
+      let cancel: (() => void) | undefined
+      await withTimeout(
+        deliver(channel, effective, (hook) => { cancel = hook }),
+        timeoutMs,
+        () => cancel?.(),
+      )
       return { id, type, label, ok: true }
     }
     const now = options.now ?? Date.now()
     const call = buildHttpCall(channel, effective, now)
-    const fetchImpl = options.fetchImpl ?? (globalThis.fetch as unknown as FetchLike | undefined)
-    if (fetchImpl === undefined) return { id, type, label, ok: false, error: 'no fetch available' }
+    const controller = new AbortController()
     const init: { method: string; headers: Record<string, string>; body?: string } = { method: call.method, headers: { ...call.headers } }
     if (call.body !== undefined) init.body = call.body
-    const response = await withTimeout(fetchImpl(call.url, init), timeoutMs)
+    // The timeout aborts the request itself, not just the promise around it: a
+    // request left running would still reach the channel after we reported a
+    // timeout (double delivery), and a socket left open would keep the process
+    // alive. `fetchWithSignal` is the test seam; the default wraps `fetch`. The
+    // legacy `fetchImpl` seam is routed through the same signal path, so an
+    // injected stub that ignores the signal still honours the timeout promise.
+    const doFetch = options.fetchWithSignal
+      ?? ((url: string, fetchInit: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal }): Promise<FetchResponseLike> => {
+        if (options.fetchImpl !== undefined) return options.fetchImpl(url, { method: fetchInit.method, headers: fetchInit.headers, ...(fetchInit.body === undefined ? {} : { body: fetchInit.body }) })
+        const fetchImpl = globalThis.fetch as unknown as ((url: string, init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal }) => Promise<FetchResponseLike>) | undefined
+        if (fetchImpl === undefined) throw new Error('no fetch available')
+        return fetchImpl(url, fetchInit)
+      })
+    const response = await withTimeout(
+      doFetch(call.url, { ...init, signal: controller.signal }),
+      timeoutMs,
+      () => controller.abort(),
+    )
     const verdict = call.check === undefined ? statusOk(response.status) : call.check(response.status, await readJson(response))
     return { id, type, label, ok: verdict.ok, status: response.status, ...(verdict.error === undefined ? {} : { error: verdict.error }) }
   } catch (error) {

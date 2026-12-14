@@ -281,6 +281,9 @@ export declare const zh: {
     readonly 'settings.push.detected': "识别为：{type}";
     readonly 'settings.push.detectedMissing': "识别为 {type}，还需：{fields}（请改选该渠道填写）";
     readonly 'settings.push.detectedUnknown': "无法识别，请改选具体渠道";
+    readonly 'settings.push.secretSet': "已保存（留空则保留原值）";
+    readonly 'settings.push.secretClear': "清除";
+    readonly 'settings.push.secretRestore': "恢复已保存值";
 };
 /** The dictionary key set. */
 export type NotifyKey = keyof typeof zh;
@@ -563,6 +566,9 @@ export declare const en: {
     'settings.push.detected': string;
     'settings.push.detectedMissing': string;
     'settings.push.detectedUnknown': string;
+    'settings.push.secretSet': string;
+    'settings.push.secretClear': string;
+    'settings.push.secretRestore': string;
 };
 /** The locale namespace registered under ctx.locale. */
 export declare const NS = "notify";

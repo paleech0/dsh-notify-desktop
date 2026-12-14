@@ -9,12 +9,13 @@
  * needs a hand-written form here.
  */
 import { useEffect, useState } from 'react'
+import type { ReactElement } from 'react'
 import {
   CHANNEL_FIELDS,
   CHANNEL_TYPES,
   channelTypeKey,
   detectChannelValue,
-  type ChannelConfig,
+  type ChannelPublic,
   type ChannelType,
 } from '../channels.ts'
 import type { ChannelReceipt } from '../channels.ts'
@@ -39,7 +40,7 @@ const SCENARIO_LABEL: Readonly<Record<string, string>> = {
 
 /** A fresh empty draft for a given type. */
 function emptyDraft(type: ChannelType): ChannelDraft {
-  return { id: '', type, enabled: true, label: '', fields: {}, scenarios: [], titleTemplate: '', bodyTemplate: '', markdown: false }
+  return { id: '', type, enabled: true, label: '', fields: {}, clearKeys: [], scenarios: [], titleTemplate: '', bodyTemplate: '', markdown: false }
 }
 
 /** How many receipts are failing. */
@@ -52,9 +53,9 @@ function failures(receipts: readonly ChannelReceipt[]): number {
  * @param props - the plugin translator.
  * @returns the rendered card body.
  */
-export function ChannelManager(props: { readonly t: Translate }): JSX.Element {
+export function ChannelManager(props: { readonly t: Translate }): ReactElement {
   const t = props.t
-  const [channels, setChannels] = useState<ChannelConfig[]>([])
+  const [channels, setChannels] = useState<ChannelPublic[]>([])
   const [draft, setDraft] = useState<ChannelDraft | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
@@ -71,7 +72,7 @@ export function ChannelManager(props: { readonly t: Translate }): JSX.Element {
 
   const typeName = (type: string): string => t(channelTypeKey(type as ChannelType))
 
-  const labelOf = (channel: ChannelConfig): string => (channel.label !== '' ? channel.label : typeName(channel.type))
+  const labelOf = (channel: ChannelPublic): string => (channel.label !== '' ? channel.label : typeName(channel.type))
 
   const beginAdd = (): void => {
     setError(null)
@@ -79,15 +80,20 @@ export function ChannelManager(props: { readonly t: Translate }): JSX.Element {
     setDraft(emptyDraft('auto'))
   }
 
-  const beginEdit = (channel: ChannelConfig): void => {
+  const beginEdit = (channel: ChannelPublic): void => {
     setError(null)
     setNote(null)
+    // Secret fields arrive only as a `secretConfigured` marker; the host keeps
+    // the real value and re-applies it when the edit leaves the field blank.
+    // A blank field in an edit means "keep the stored secret", so the value is
+    // left empty here and the host preserves it.
     setDraft({
       id: channel.id,
       type: channel.type,
       enabled: channel.enabled,
       label: channel.label,
       fields: { ...channel.fields },
+      clearKeys: [],
       scenarios: [...channel.scenarios],
       titleTemplate: channel.titleTemplate,
       bodyTemplate: channel.bodyTemplate,
@@ -120,13 +126,14 @@ export function ChannelManager(props: { readonly t: Translate }): JSX.Element {
       : t('settings.push.saveFailed') + ' (' + outcome.problem + ')')
   }
 
-  const toggle = async (channel: ChannelConfig): Promise<void> => {
+  const toggle = async (channel: ChannelPublic): Promise<void> => {
     const outcome = await saveChannel({
       id: channel.id,
       type: channel.type,
       enabled: !channel.enabled,
       label: channel.label,
       fields: { ...channel.fields },
+      clearKeys: [],
       scenarios: [...channel.scenarios],
       titleTemplate: channel.titleTemplate,
       bodyTemplate: channel.bodyTemplate,
@@ -159,12 +166,30 @@ export function ChannelManager(props: { readonly t: Translate }): JSX.Element {
     }
     setError(null)
     const failed = failures(receipts)
+    const failList = receipts
+      .filter(entry => !entry.ok)
+      .map(entry => {
+        const type = entry.type as ChannelType
+        const publicView: ChannelPublic = {
+          ...emptyDraft(type),
+          label: entry.label,
+          type,
+          secretConfigured: {},
+        }
+        return labelOf(publicView) + (entry.error !== undefined ? ' (' + entry.error + ')' : '')
+      })
     setNote(failed === 0
       ? t('settings.push.testOk')
-      : t('settings.push.testFail') + ' ' + receipts.filter(entry => !entry.ok).map(entry => labelOf({ ...emptyDraft(entry.type as ChannelType), label: entry.label, type: entry.type as ChannelType }) + (entry.error !== undefined ? ' (' + entry.error + ')' : '')).join('; '))
+      : t('settings.push.testFail') + ' ' + failList.join('; '))
   }
 
   const draftType = draft === null ? null : draft.type
+
+  /** Whether a secret field has a stored value in the channel being edited. */
+  const secretConfiguredFor = (current: ChannelDraft, key: string): boolean => {
+    const original = channels.find(channel => channel.id === current.id)
+    return original?.secretConfigured[key] === true
+  }
 
   return (
     <div className="dsh_notify_push">
@@ -250,14 +275,37 @@ export function ChannelManager(props: { readonly t: Translate }): JSX.Element {
                   {(field.options ?? []).map(option => <option key={option} value={option}>{option}</option>)}
                 </select>
               ) : (
-                <input
-                  className={field.kind === 'number' ? 'dsh_notify_number' : 'dsh_notify_renameInput'}
-                  type={field.kind === 'number' ? 'number' : field.secret === true ? 'password' : 'text'}
-                  value={draft.fields[field.key] ?? ''}
-                  placeholder={field.placeholder ?? ''}
-                  disabled={busy}
-                  onChange={event => { setField(field.key, event.target.value) }}
-                />
+                <span className="dsh_notify_pushSecret">
+                  <input
+                    className={field.kind === 'number' ? 'dsh_notify_number' : 'dsh_notify_renameInput'}
+                    type={field.kind === 'number' ? 'number' : field.secret === true ? 'password' : 'text'}
+                    value={draft.fields[field.key] ?? ''}
+                    placeholder={field.secret === true && secretConfiguredFor(draft, field.key) ? t('settings.push.secretSet') : field.placeholder ?? ''}
+                    disabled={busy}
+                    onChange={event => { setField(field.key, event.target.value) }}
+                  />
+                  {field.secret === true && secretConfiguredFor(draft, field.key) && draft.clearKeys.includes(field.key) ? (
+                    <button
+                      type="button"
+                      className="dsh_notify_iconButton"
+                      disabled={busy}
+                      title={t('settings.push.secretRestore')}
+                      onClick={() => { updateDraft({ clearKeys: draft.clearKeys.filter(key => key !== field.key) }) }}
+                    >
+                      {t('settings.push.secretRestore')}
+                    </button>
+                  ) : field.secret === true && secretConfiguredFor(draft, field.key) && (draft.fields[field.key] ?? '') === '' ? (
+                    <button
+                      type="button"
+                      className="dsh_notify_iconButton"
+                      disabled={busy}
+                      title={t('settings.push.secretClear')}
+                      onClick={() => { updateDraft({ clearKeys: [...draft.clearKeys, field.key] }) }}
+                    >
+                      {t('settings.push.secretClear')}
+                    </button>
+                  ) : null}
+                </span>
               )}
             </div>
           ))}

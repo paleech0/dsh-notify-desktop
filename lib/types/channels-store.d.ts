@@ -45,7 +45,9 @@ export type ChannelDeleteResult = {
 /**
  * Save one channel: replace an existing entry by id, or add a new one while the
  * list still has room. Required fields are enforced here, at the host, so an
- * out-of-date renderer cannot store an unusable channel.
+ * out-of-date renderer cannot store an unusable channel. A required *secret*
+ * field that an edit left blank is satisfied by the stored value, so renaming a
+ * channel never fails just because the renderer does not know the token.
  * @param root - the app-data root.
  * @param raw - the channel the renderer posted.
  * @returns the new list, or the reason it was refused.

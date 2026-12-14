@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, type NotifySettings } from '../src/types.ts'
 import { dueReminders, nextReminderAt, remindAfterMs, type PendingWait } from '../src/client/reminder.ts'
+import { reminderDelivery } from '../src/client/index.ts'
 
 /** Settings with overrides. */
 function settings(patch: Partial<NotifySettings> = {}): NotifySettings {
@@ -84,5 +85,41 @@ describe('waiting-confirmation reminders', () => {
 
   it('is no longer reminded once the wait is gone from the tracked set', () => {
     expect(dueReminders([], settings(), 10_000_000)).toEqual([])
+  })
+})
+
+describe('reminder delivery consumption', () => {
+  it('keeps a due reminder unconsumed while every channel is muted', () => {
+    // Focused on the viewed session with both foreground toggles on: nothing fires.
+    const none = reminderDelivery(settings(), 's1', false, true, true)
+    expect(none.desktop).toBe(false)
+    expect(none.push).toBe(false)
+  })
+
+  it('delivers to a channel whose toggle is off for the other', () => {
+    // Desktop foreground-gated off, push on: the push survives.
+    const push = reminderDelivery(settings({ pushNotifyForeground: false }), 's1', false, true, true)
+    expect(push.desktop).toBe(false)
+    expect(push.push).toBe(true)
+  })
+
+  it('delivers once the window is backgrounded', () => {
+    const both = reminderDelivery(settings(), 's1', false, true, false)
+    expect(both.desktop).toBe(true)
+    expect(both.push).toBe(true)
+  })
+
+  it('mutes both channels for a silent subagent regardless of focus', () => {
+    const silent = reminderDelivery(settings(), 's1', true, false, false)
+    expect(silent.desktop).toBe(false)
+    expect(silent.push).toBe(false)
+  })
+
+  it('fires again under repeat even after the first reminder', () => {
+    // The pure delivery decision does not depend on `reminded`; the caller gates
+    // repeat mode separately. This just documents that the muting inputs alone
+    // cannot consume a reminder — consumption is a delivery decision.
+    const both = reminderDelivery(settings(), 's1', false, false, false)
+    expect(both.desktop).toBe(true)
   })
 })

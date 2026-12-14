@@ -302,6 +302,9 @@ export const zh = {
   'settings.push.detected': '识别为：{type}',
   'settings.push.detectedMissing': '识别为 {type}，还需：{fields}（请改选该渠道填写）',
   'settings.push.detectedUnknown': '无法识别，请改选具体渠道',
+  'settings.push.secretSet': '已保存（留空则保留原值）',
+  'settings.push.secretClear': '清除',
+  'settings.push.secretRestore': '恢复已保存值',
 } as const
 
 /** The dictionary key set. */
@@ -597,6 +600,9 @@ export const en = {
   'settings.push.detected': 'Detected: {type}',
   'settings.push.detectedMissing': 'Detected {type}; still needs: {fields} (pick that type to fill it)',
   'settings.push.detectedUnknown': 'Not recognized — pick a channel type',
+  'settings.push.secretSet': 'Saved (leave blank to keep it)',
+  'settings.push.secretClear': 'Clear',
+  'settings.push.secretRestore': 'Restore saved value',
 } satisfies Record<NotifyKey, string>
 
 /** The locale namespace registered under ctx.locale. */

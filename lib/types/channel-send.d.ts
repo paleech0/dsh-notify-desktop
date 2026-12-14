@@ -20,6 +20,13 @@ export interface DispatchOptions {
     readonly now?: number;
     /** Test seam: replace the real SMTP delivery. */
     readonly smtpDeliver?: (channel: ChannelConfig, message: PushMessage) => Promise<void>;
+    /** Test seam: an abortable fetch (the default uses AbortController + fetch). */
+    readonly fetchWithSignal?: (url: string, init: {
+        method: string;
+        headers: Record<string, string>;
+        body?: string;
+        signal: AbortSignal;
+    }) => Promise<FetchResponseLike>;
 }
 /** One prepared HTTP request plus its business-code check. */
 export interface HttpCall {

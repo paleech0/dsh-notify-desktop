@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { channelsFile, deleteChannel, readChannels, saveChannel } from '../src/channels-store.ts'
+import { publicChannel } from '../src/channels.ts'
 
 let root = ''
 
@@ -83,5 +84,48 @@ describe('channels store', () => {
     const file = channelsFile(root)
     writeFileSync(file, '\uFEFF' + readFileSync(file, 'utf8'), 'utf8')
     expect(readChannels(root).map(channel => channel.id)).toEqual([seeded.channel.id])
+  })
+})
+
+describe('secret handling', () => {
+  it('preserves a stored secret when an edit leaves the field blank', () => {
+    const first = saveChannel(root, { type: 'telegram', enabled: true, label: 'tg', fields: { botToken: 'SECRET', chatId: '1' } })
+    if (!first.ok) throw new Error('seed failed')
+    // An edit (e.g. renaming the label) posts a blank botToken: the host keeps it.
+    const edited = saveChannel(root, {
+      id: first.channel.id,
+      type: 'telegram',
+      enabled: true,
+      label: 'renamed',
+      fields: { botToken: '', chatId: '1' },
+    })
+    expect(edited.ok).toBe(true)
+    const list = readChannels(root)
+    expect(list[0]?.label).toBe('renamed')
+    expect(list[0]?.fields['botToken']).toBe('SECRET')
+  })
+
+  it('clears a secret only when the renderer explicitly asks to', () => {
+    const first = saveChannel(root, { type: 'telegram', enabled: true, fields: { botToken: 'SECRET', chatId: '1' } })
+    if (!first.ok) throw new Error('seed failed')
+    const cleared = saveChannel(root, {
+      id: first.channel.id,
+      type: 'telegram',
+      enabled: true,
+      fields: { botToken: '', chatId: '1' },
+      clearKeys: { botToken: true },
+    })
+    expect(cleared.ok).toBe(true)
+    expect(readChannels(root)[0]?.fields['botToken']).toBe('')
+  })
+
+  it('never lets a secret value into the public DTO and reports it configured', () => {
+    const first = saveChannel(root, { type: 'telegram', enabled: true, fields: { botToken: 'SECRET', chatId: '1' } })
+    if (!first.ok) throw new Error('seed failed')
+    const publicView = publicChannel(first.channel)
+    expect(publicView.fields['botToken']).toBeUndefined()
+    expect(publicView.secretConfigured['botToken']).toBe(true)
+    expect(publicView.fields['chatId']).toBe('1')
+    expect(JSON.stringify(publicView)).not.toContain('SECRET')
   })
 })

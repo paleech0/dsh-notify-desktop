@@ -54,7 +54,7 @@ import {
   shortScenarioKey,
   showToast,
 } from './notifier.ts'
-import type { PendingKind, PluginLanguage } from '../types.ts'
+import type { NotifySettings, PendingKind, PluginLanguage } from '../types.ts'
 import { DEFAULT_BODY_TEMPLATE, DEFAULT_TEXT_CHOICE, DEFAULT_TITLE_TEMPLATE } from '../types.ts'
 import {
   SCENARIO_IDS,
@@ -119,6 +119,36 @@ export const QUESTION_POLL_MS = 2_000
 /** The identity of one tracked wait. */
 function waitKey(sessionId: string, requestId: string): string {
   return sessionId + ':' + requestId
+}
+
+/**
+ * Which channels a due reminder actually delivers to.
+ *
+ * A reminder is consumed only when a delivery really happens. A wait that is due
+ * while everything that could carry it is muted (the window focused on the
+ * viewed session, a subagent switched to `silent` mid-wait, both channels'
+ * toggles off) must stay unconsumed, so if the user later backgrounds the window
+ * or changes the gear, the same reminder fires then. `once` and `sticky` would
+ * otherwise lose the only reminder they are allowed.
+ * @param settings - the live settings.
+ * @param sessionId - the wait's session.
+ * @param subagentSilent - whether the session is a subagent on the `silent` gear.
+ * @param viewedMatch - whether the session is the one being viewed.
+ * @param focused - whether the window has focus.
+ * @returns which channels fire.
+ */
+export function reminderDelivery(
+  settings: NotifySettings,
+  sessionId: string,
+  subagentSilent: boolean,
+  viewedMatch: boolean,
+  focused: boolean,
+): { desktop: boolean; push: boolean } {
+  const desktopMuted = subagentSilent || (viewedMatch && focused && settings.notifyForeground)
+    || (viewedMatch && !settings.notifyViewedUnfocused)
+  const pushMuted = subagentSilent || (viewedMatch && focused && settings.pushNotifyForeground)
+    || (viewedMatch && !settings.pushNotifyViewedUnfocused)
+  return { desktop: !desktopMuted, push: !pushMuted }
 }
 
 /**
@@ -191,14 +221,33 @@ export function apply(ctx: ClientContext): void {
   if (workspace !== undefined && typeof workspace.openSession === 'function') {
     const originalOpen = (workspace.openSession as (target: unknown) => void).bind(workspace)
     try {
+      const descriptor = Object.getOwnPropertyDescriptor(workspace, 'openSession')
+      const wrapper = (target: unknown): void => {
+        trackViewedSession(target)
+        originalOpen(target)
+      }
       Object.defineProperty(workspace, 'openSession', {
         configurable: true,
         writable: true,
-        value: (target: unknown): void => {
-          trackViewedSession(target)
-          originalOpen(target)
-        },
+        value: wrapper,
       })
+      // Dispose with the plugin so a re-registered / re-activated copy does not
+      // stack another wrapper over this one. Only restore what we changed when
+      // `openSession` is still this wrapper: another component that later
+      // replaced it owns the property now, and overwriting that would silently
+      // drop its behaviour. When the original property was inherited (no own
+      // descriptor), the wrapper is an own property shadowing the prototype, so
+      // disposal deletes it to let the prototype's method show through again.
+      ctx.effect(() => {
+        return () => {
+          if ((workspace as { openSession?: unknown }).openSession !== wrapper) return
+          if (descriptor === undefined) {
+            delete (workspace as { openSession?: unknown }).openSession
+          } else {
+            Object.defineProperty(workspace, 'openSession', descriptor)
+          }
+        }
+      }, 'dsh-notify-desktop: openSession observer')
     } catch {
       report('could not observe openSession; viewed-session muting disabled')
     }
@@ -820,26 +869,29 @@ export function apply(ctx: ClientContext): void {
       const wait = waits.get(due.key)
       if (wait === undefined) continue
       if (wait.reminded && settings.reminderMode !== 'repeat') continue
-      waits.set(due.key, { ...wait, reminded: true, lastRemindedAt: now })
       // Muting is per channel: a child switched to `silent` after its wait was
       // tracked mutes both, while the foreground and viewed-session rules follow
       // each channel's own toggle so the phone push can survive what mutes the
       // desktop toast (and vice versa).
       const subagentSilent = settings.subagentMode === 'silent' && isSubagentSession(due.sessionId)
       const viewedMatch = activeSessionId !== undefined && due.sessionId === activeSessionId
-      const desktopMuted = subagentSilent || (viewedMatch && focused && settings.notifyForeground)
-        || (viewedMatch && !settings.notifyViewedUnfocused)
-      const pushMuted = subagentSilent || (viewedMatch && focused && settings.pushNotifyForeground)
-        || (viewedMatch && !settings.pushNotifyViewedUnfocused)
-      if (desktopMuted && pushMuted) continue
+      const { desktop: desktopFires, push: pushFires } = reminderDelivery(
+        settings,
+        due.sessionId,
+        subagentSilent,
+        viewedMatch,
+        focused,
+      )
       const parts = {
         workspace: sessionLabel(due.sessionId),
         status: t(shortScenarioKey('reminder')),
         body: plainSummary(wait.summary),
         minutes,
       }
-      if (!pushMuted) emitExternal('reminder', parts, fallbackBodyOf('reminder'))
-      if (desktopMuted) continue
+      if (!desktopFires && !pushFires) continue
+      waits.set(due.key, { ...wait, reminded: true, lastRemindedAt: now })
+      if (pushFires) emitExternal('reminder', parts, fallbackBodyOf('reminder'))
+      if (!desktopFires) continue
       const sound = scenarioSound(settings, 'reminder')
       if (isSoundOnly(settings)) {
         playSoundOnly(sound)

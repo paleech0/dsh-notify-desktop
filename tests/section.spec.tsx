@@ -158,7 +158,7 @@ describe('notification settings section', () => {
     // Master, five outcomes, automatic review silence, three waiting kinds, the
     // viewed-session toggle plus its foreground toggle, and the push channel's
     // own foreground + viewed pair.
-    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(13)
+    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(14)
     expect(container.querySelector<HTMLInputElement>('#dsh-notify-silence-mnemon-idle-review')?.checked).toBe(true)
     // three delivery radios plus the three subagent gears
     expect(container.querySelectorAll('input[type="radio"]')).toHaveLength(6)

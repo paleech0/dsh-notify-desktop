@@ -1,4 +1,4 @@
-import type { ChannelConfig, ChannelReceipt, ChannelType, PushMessage } from '../channels.ts';
+import type { ChannelPublic, ChannelReceipt, ChannelType, PushMessage } from '../channels.ts';
 /** One channel being edited in the settings form (`id` is '' for a new one). */
 export interface ChannelDraft {
     readonly id: string;
@@ -6,6 +6,8 @@ export interface ChannelDraft {
     readonly enabled: boolean;
     readonly label: string;
     readonly fields: Record<string, string>;
+    /** Secret keys the user explicitly cleared (forces the empty value through). */
+    readonly clearKeys: readonly string[];
     /** Scenario ids this channel receives; empty = all. */
     readonly scenarios: readonly string[];
     /** Title override template; '' inherits the situation text. */
@@ -18,8 +20,8 @@ export interface ChannelDraft {
 /** The outcome of saving one channel. */
 export type ChannelSaveOutcome = {
     readonly ok: true;
-    readonly channels: readonly ChannelConfig[];
-    readonly channel: ChannelConfig;
+    readonly channels: readonly ChannelPublic[];
+    readonly channel: ChannelPublic;
 } | {
     readonly ok: false;
     readonly problem: string;
@@ -28,16 +30,20 @@ export type ChannelSaveOutcome = {
 /** The outcome of deleting one channel. */
 export type ChannelDeleteOutcome = {
     readonly ok: true;
-    readonly channels: readonly ChannelConfig[];
+    readonly channels: readonly ChannelPublic[];
 } | {
     readonly ok: false;
     readonly problem: string;
 };
 /**
  * Read every configured channel from the host.
+ *
+ * The host answers with public channel views: secret fields arrive only as a
+ * `secretConfigured` marker, never as a value, so no token is readable from
+ * page memory.
  * @returns the list, or [] when the host is unreachable.
  */
-export declare function listChannels(): Promise<ChannelConfig[]>;
+export declare function listChannels(): Promise<ChannelPublic[]>;
 /**
  * Save one channel (upsert by id) on the host.
  * @param draft - the channel to save.

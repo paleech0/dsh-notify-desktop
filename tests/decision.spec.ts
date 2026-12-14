@@ -219,3 +219,57 @@ describe('notification decision', () => {
     expect(SCENARIO_IDS).toContain('reminder')
   })
 })
+
+describe('policy combination', () => {
+  it('silences an automatic Mnemon review inside a subagent session too', () => {
+    // Both policies agree on silence: the Mnemon idle-review rule and the
+    // subagent quiet gear both suppress a completed subagent turn.
+    const trigger = { kind: 'turn', reason: 'completed', mnemonIdleReview: true } as const
+    expect(decideNotification(input({ trigger, sessionOrigin: 'subagent' }))).toBeNull()
+  })
+
+  it('lets a subagent quiet-gear approval through while the turn is silent', () => {
+    expect(decideNotification(input({
+      sessionOrigin: 'subagent',
+      trigger: { kind: 'pending', pending: 'approval' },
+    }))).not.toBeNull()
+  })
+
+  it('drops a subagent silent-gear wait entirely', () => {
+    // The silent gear mutes every pending kind; the caller also drops the wait
+    // itself so its reminder can never fire later.
+    expect(decideNotification(input({
+      sessionOrigin: 'subagent',
+      settings: settings({ subagentMode: 'silent' }),
+      trigger: { kind: 'pending', pending: 'approval' },
+    }))).toBeNull()
+    expect(decideNotification(input({
+      sessionOrigin: 'subagent',
+      settings: settings({ subagentMode: 'silent' }),
+      trigger: { kind: 'pending', pending: 'question' },
+    }))).toBeNull()
+  })
+
+  it('mutes a viewed session with notifications disabled even while unfocused', () => {
+    expect(decideNotification(input({
+      activeSessionId: 's1',
+      focused: false,
+      settings: settings({ notifyViewedUnfocused: false }),
+    }))).toBeNull()
+  })
+
+  it('notifies a viewed session with notifications enabled while unfocused', () => {
+    expect(decideNotification(input({ activeSessionId: 's1', focused: false }))).not.toBeNull()
+  })
+
+  it('keeps the two channels independent under a combined view + focus state', () => {
+    // Desktop foreground-gated off, push on: the push survives while desktop is muted.
+    const base = {
+      focused: true,
+      activeSessionId: 's1',
+      settings: settings({ pushNotifyForeground: false }),
+    } as const
+    expect(decideNotification(input(base))).toBeNull()
+    expect(decideNotification(input({ ...base, channel: 'push' }))).not.toBeNull()
+  })
+})

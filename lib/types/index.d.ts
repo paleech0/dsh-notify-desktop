@@ -1,4 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis';
+import type { PushMessage } from './channels.ts';
 /** Cordis plugin name (the Loader entry and the client bundle id). */
 export declare const name = "dsh-notify-desktop";
 /** Services required before load: the projection registry. */
@@ -23,6 +24,28 @@ export declare function renameSound(id: unknown, raw: unknown): {
 } | {
     problem: string;
 };
+/**
+ * The hard cap on one request body (bytes of UTF-8 text).
+ *
+ * The push route's message and the channel save route's channel record are both
+ * small by design; 256 KiB is far beyond any legitimate use while still small
+ * enough that a hostile or buggy caller cannot make the host buffer an
+ * unbounded body. The limit is enforced while streaming, not by trusting
+ * `Content-Length`.
+ */
+export declare const MAX_BODY_BYTES: number;
+/**
+ * Coerce a parsed JSON body into a PushMessage, or null when it is not a usable
+ * message.
+ *
+ * The push route must not deliver a notification for a structurally invalid
+ * request: a malformed body previously degraded to an empty title/body that
+ * still dispatched to every channel. Field types are checked strictly and field
+ * lengths are bounded to what a toast could plausibly carry.
+ * @param parsed - the parsed request body.
+ * @returns the message, or null when the body is invalid.
+ */
+export declare function pushMessageOf(parsed: unknown): PushMessage | null;
 /**
  * The identity half of the child script: pick the first candidate the OS
  * actually knows.

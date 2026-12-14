@@ -331,3 +331,73 @@ describe('channel auto-detection', () => {
     expect(() => buildHttpCall(ch('auto', { value: '随便什么' }), message, 0)).toThrow(ChannelBuildError)
   })
 })
+
+describe('SMTP validation and cancellation', () => {
+  it('rejects a CR/LF injected from address before it reaches a header or command', () => {
+    expect(() => buildSmtpPlan(ch('smtp', {
+      host: 'smtp.x', port: '465', secure: 'ssl', from: 'a@x\r\nRCPT TO:<victim@x>', to: 'b@x',
+    }), message)).toThrow(ChannelBuildError)
+  })
+
+  it('rejects a CR/LF injected to address before it reaches a header or command', () => {
+    expect(() => buildSmtpPlan(ch('smtp', {
+      host: 'smtp.x', port: '465', secure: 'ssl', from: 'a@x', to: 'b@x\r\nBcc: victim@x',
+    }), message)).toThrow(ChannelBuildError)
+  })
+
+  it('rejects NUL and control characters in a mailbox', () => {
+    expect(() => buildSmtpPlan(ch('smtp', {
+      host: 'smtp.x', port: '465', secure: 'ssl', from: 'a\u0000@x', to: 'b@x',
+    }), message)).toThrow(ChannelBuildError)
+  })
+
+  it('rejects a mailbox that is not an email address', () => {
+    expect(() => buildSmtpPlan(ch('smtp', {
+      host: 'smtp.x', port: '465', secure: 'ssl', from: 'not-an-email', to: 'b@x',
+    }), message)).toThrow(ChannelBuildError)
+  })
+
+  it('accepts a valid display-name address and keeps it intact in the plan', () => {
+    const plan = buildSmtpPlan(ch('smtp', {
+      host: 'smtp.x', port: '465', secure: 'ssl', from: 'DSH <dsh@example.com>', to: 'a@x; b@x',
+    }), message)
+    expect(plan.from).toBe('DSH <dsh@example.com>')
+    expect(plan.to).toEqual(['a@x', 'b@x'])
+    expect(plan.data).toContain('From: DSH <dsh@example.com>')
+    expect(plan.data).toContain('To: a@x, b@x')
+  })
+
+  it('rejects an empty recipient list', () => {
+    expect(() => buildSmtpPlan(ch('smtp', {
+      host: 'smtp.x', port: '465', secure: 'ssl', from: 'a@x', to: ', ;',
+    }), message)).toThrow(ChannelBuildError)
+  })
+
+  it('aborts the underlying fetch when the timeout fires (no double delivery)', async () => {
+    // A fetch that stays pending until its signal aborts, then rejects. The
+    // sendToChannel path must call the abort and return a timeout receipt, not
+    // wait for the pending fetch or let it resolve later into a delivery.
+    let abortObserved = false
+    const signalFetch = (url: string, init: { signal: AbortSignal }): Promise<{ status: number; text: () => Promise<string> }> =>
+      new Promise((_resolve, reject) => {
+        init.signal.addEventListener('abort', () => {
+          abortObserved = true
+          reject(new Error('aborted'))
+        })
+      })
+    const r = await sendToChannel(ch('slack', { url: 'https://x' }), message, {
+      fetchWithSignal: signalFetch as never,
+      timeoutMs: 20,
+    })
+    expect(r.ok).toBe(false)
+    expect(String(r.error)).toContain('timeout')
+    expect(abortObserved).toBe(true)
+  })
+
+  it('reports timeout without resolving when the fetch ignores the signal', async () => {
+    const never: FetchLike = () => new Promise(() => undefined)
+    const r = await sendToChannel(ch('slack', { url: 'https://x' }), message, { fetchImpl: never, timeoutMs: 20 })
+    expect(r.ok).toBe(false)
+    expect(String(r.error)).toContain('timeout')
+  })
+})
