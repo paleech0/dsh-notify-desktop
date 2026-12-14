@@ -264,4 +264,98 @@ describe('credential field isolation', () => {
     expect(publicView.secretConfigured['pass']).toBe(true)
     expect(publicView.fields['user']).toBe('u')
   })
+
+  it('never exposes any user-controlled endpoint URL to the renderer', () => {
+    // Every endpoint field that may embed a credential (userinfo, query token or
+    // path credential) is a secret: the value must never ride a public DTO. Each
+    // field is exercised with a URL that would leak a credential if it did.
+    const cases: Array<{ type: string; fields: Record<string, string>; secrets: string[] }> = [
+      { type: 'bark', fields: { deviceKey: 'K', server: 'https://user:pass@bark.local' }, secrets: ['deviceKey', 'server'] },
+      { type: 'telegram', fields: { botToken: 'BOT', chatId: '1', apiBase: 'https://api.telegram.org?key=SEC' }, secrets: ['botToken', 'apiBase'] },
+      { type: 'ntfy', fields: { topic: 't', server: 'https://ntfy.local/token/SEC' }, secrets: ['server'] },
+      { type: 'gotify', fields: { server: 'https://user:pass@gotify.local', token: 'TK' }, secrets: ['server', 'token'] },
+      { type: 'pushdeer', fields: { pushKey: 'PK', server: 'https://pushdeer.local?key=SEC' }, secrets: ['pushKey', 'server'] },
+      { type: 'meow', fields: { nickname: 'n', server: 'https://meow.local/secret/SEC' }, secrets: ['server'] },
+      { type: 'onebot', fields: { server: 'http://127.0.0.1:5700?token=SEC', target: '1' }, secrets: ['server'] },
+      { type: 'matrix', fields: { server: 'https://user:pass@matrix.local', roomId: '!r:x', token: 'AT' }, secrets: ['server', 'token'] },
+    ]
+    for (const entry of cases) {
+      const result = saveChannel(root, { type: entry.type, enabled: true, fields: entry.fields })
+      expect(result.ok, entry.type + ' save').toBe(true)
+      if (!result.ok) continue
+      const publicView = publicChannel(result.channel)
+      for (const secret of entry.secrets) {
+        expect(publicView.fields[secret], entry.type + ' .' + secret + ' hidden').toBeUndefined()
+        expect(publicView.secretConfigured[secret], entry.type + ' .' + secret + ' configured').toBe(true)
+      }
+      expect(JSON.stringify(publicView), entry.type + ' serialized').not.toContain('SEC')
+      expect(JSON.stringify(publicView), entry.type + ' serialized').not.toContain('pass')
+    }
+  })
+
+  it('preserves, replaces and clears a secret endpoint field correctly', () => {
+    // A gotify server is a required secret endpoint field. Editing the label with
+    // a blank server keeps the stored value; typing a new one replaces it;
+    // clearKeys forces the empty value through.
+    const first = saveChannel(root, { type: 'gotify', enabled: true, label: 'g', fields: { server: 'https://s1', token: 'TK' } })
+    if (!first.ok) throw new Error('seed failed')
+    // Edit label, leave server blank -> preserved.
+    const preserved = saveChannel(root, {
+      id: first.channel.id, type: 'gotify', enabled: true, label: 'renamed',
+      fields: { server: '', token: '' },
+    })
+    expect(preserved.ok).toBe(true)
+    expect(readChannels(root)[0]?.fields['server']).toBe('https://s1')
+    expect(readChannels(root)[0]?.fields['token']).toBe('TK')
+    // Replace: a non-blank server wins over the stored one.
+    const replaced = saveChannel(root, {
+      id: first.channel.id, type: 'gotify', enabled: true, label: 'renamed',
+      fields: { server: 'https://s2', token: 'TK2' },
+    })
+    expect(replaced.ok).toBe(true)
+    expect(readChannels(root)[0]?.fields['server']).toBe('https://s2')
+    expect(readChannels(root)[0]?.fields['token']).toBe('TK2')
+    // Clear: clearKeys forces the empty value through (allowed for a secret).
+    const cleared = saveChannel(root, {
+      id: first.channel.id, type: 'gotify', enabled: true, label: 'renamed',
+      fields: { server: '', token: '' },
+      clearKeys: { server: true, token: true },
+    })
+    expect(cleared.ok).toBe(true)
+    expect(readChannels(root)[0]?.fields['server']).toBe('')
+    expect(readChannels(root)[0]?.fields['token']).toBe('')
+  })
+
+  it('keeps the list response and the save response free of any secret endpoint value', () => {
+    // The store only hands back normalized configs; the route layer maps them
+    // through publicChannel, but this test pins the store's own read path: a
+    // channel saved with a credential-bearing endpoint never comes back with it
+    // when read through the public view used by the routes.
+    const saved = saveChannel(root, {
+      type: 'onebot', enabled: true,
+      fields: { server: 'http://127.0.0.1:5700?access_token=SEC', target: '1' },
+    })
+    if (!saved.ok) throw new Error('seed failed')
+    const publicList = readChannels(root).map(publicChannel)
+    const publicSaved = publicChannel(saved.channel)
+    for (const view of [...publicList, publicSaved]) {
+      expect(view.fields['server']).toBeUndefined()
+      expect(view.secretConfigured['server']).toBe(true)
+      expect(JSON.stringify(view)).not.toContain('SEC')
+    }
+  })
+
+  it('does not hide non-credential fields next to a secret endpoint (bark sound/group, telegram chatId)', () => {
+    const bark = saveChannel(root, { type: 'bark', enabled: true, fields: { deviceKey: 'K', server: 'https://s', sound: 'ping', group: 'g' } })
+    if (!bark.ok) throw new Error('seed failed')
+    const barkPublic = publicChannel(bark.channel)
+    expect(barkPublic.fields['server']).toBeUndefined()
+    expect(barkPublic.fields['sound']).toBe('ping')
+    expect(barkPublic.fields['group']).toBe('g')
+    const tg = saveChannel(root, { type: 'telegram', enabled: true, fields: { botToken: 'B', chatId: '42', apiBase: 'https://s' } })
+    if (!tg.ok) throw new Error('seed failed')
+    const tgPublic = publicChannel(tg.channel)
+    expect(tgPublic.fields['apiBase']).toBeUndefined()
+    expect(tgPublic.fields['chatId']).toBe('42')
+  })
 })

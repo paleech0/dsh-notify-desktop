@@ -51,6 +51,13 @@ export interface DispatchOptions {
   readonly fetchWithSignal?: (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal }) => Promise<FetchResponseLike>
   /** Test seam: the socket factory used by the SMTP delivery (default node:net/node:tls). */
   readonly smtpSocketFactory?: (plan: SmtpPlan) => Socket
+  /**
+   * Test seam: the socket factory used when a STARTTLS session upgrades to TLS
+   * (default node:tls). The upgrade hands the already-connected plain socket to
+   * this factory, so a test can substitute a socket that never completes the
+   * handshake and assert the timeout tears the upgrade down.
+   */
+  readonly tlsSocketFactory?: (opts: { socket: Socket; host: string; servername: string }) => Socket
 }
 
 /** One prepared HTTP request plus its business-code check. */
@@ -793,11 +800,15 @@ class SmtpSession {
    * caller's timeout cannot leave an orphaned socket holding the server open.
    * A close during the handshake (the cancellation path) also rejects, so the
    * awaiting caller never hangs on a destroyed socket that emits no error.
+   * @param host - the SMTP host (used as the TLS servername).
+   * @param tlsFactory - the socket factory for the secure socket (default
+   * `node:tls`); a test injects a socket that stalls or fails the handshake.
    */
-  async upgradeTls(host: string): Promise<void> {
+  async upgradeTls(host: string, tlsFactory?: (opts: { socket: Socket; host: string; servername: string }) => Socket): Promise<void> {
     const plain = this.socket
     this.detach(plain)
-    const secure = tlsConnect({ socket: plain, host, servername: host })
+    const makeSecure = tlsFactory ?? ((opts: { socket: Socket; host: string; servername: string }) => tlsConnect(opts))
+    const secure = makeSecure({ socket: plain, host, servername: host })
     this.socket = secure
     try {
       await new Promise<void>((resolve, reject) => {
@@ -835,6 +846,7 @@ async function deliverSmtp(
   plan: SmtpPlan,
   onCancel?: (cancel: () => void) => void,
   socketFactory?: (plan: SmtpPlan) => Socket,
+  tlsFactory?: (opts: { socket: Socket; host: string; servername: string }) => Socket,
 ): Promise<void> {
   const socket = socketFactory !== undefined
     ? socketFactory(plan)
@@ -880,7 +892,7 @@ async function deliverSmtp(
     await session.command('EHLO dsh-notify-desktop', '250')
     if (plan.secure === 'starttls') {
       await session.command('STARTTLS', '220')
-      await session.upgradeTls(plan.host)
+      await session.upgradeTls(plan.host, tlsFactory)
       await session.command('EHLO dsh-notify-desktop', '250')
     }
     if (plan.user !== '') {
@@ -906,8 +918,9 @@ async function defaultSmtpDeliver(
   message: PushMessage,
   onCancel?: (cancel: () => void) => void,
   socketFactory?: (plan: SmtpPlan) => Socket,
+  tlsFactory?: (opts: { socket: Socket; host: string; servername: string }) => Socket,
 ): Promise<void> {
-  await deliverSmtp(buildSmtpPlan(channel, message), onCancel, socketFactory)
+  await deliverSmtp(buildSmtpPlan(channel, message), onCancel, socketFactory, tlsFactory)
 }
 
 /** Parse a response body as JSON (null when it is not JSON). */
@@ -967,7 +980,7 @@ export async function sendToChannel(
       const deliver = options.smtpDeliver ?? defaultSmtpDeliver
       let cancel: (() => void) | undefined
       await withTimeout(
-        deliver(channel, effective, (hook) => { cancel = hook }, options.smtpSocketFactory),
+        deliver(channel, effective, (hook) => { cancel = hook }, options.smtpSocketFactory, options.tlsSocketFactory),
         timeoutMs,
         () => cancel?.(),
       )

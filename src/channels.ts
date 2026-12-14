@@ -90,7 +90,10 @@ export const CHANNEL_FIELDS: Readonly<Record<ChannelType, readonly ChannelField[
   ]),
   bark: fields([
     { key: 'deviceKey', labelKey: 'settings.push.field.barkKey', required: true, secret: true, kind: 'password' },
-    { key: 'server', labelKey: 'settings.push.field.server', required: false, placeholder: 'https://api.day.app' },
+    // The server is user-controlled and may embed a credential in its userinfo
+    // or query string (e.g. a self-hosted Bark that guards its API with a key),
+    // so it is treated as a secret: the value never reaches the renderer.
+    { key: 'server', labelKey: 'settings.push.field.server', required: false, secret: true, placeholder: 'https://api.day.app' },
     { key: 'sound', labelKey: 'settings.push.field.barkSound', required: false },
     { key: 'group', labelKey: 'settings.push.field.barkGroup', required: false },
   ]),
@@ -118,15 +121,19 @@ export const CHANNEL_FIELDS: Readonly<Record<ChannelType, readonly ChannelField[
   telegram: fields([
     { key: 'botToken', labelKey: 'settings.push.field.botToken', required: true, secret: true, kind: 'password' },
     { key: 'chatId', labelKey: 'settings.push.field.chatId', required: true },
-    { key: 'apiBase', labelKey: 'settings.push.field.apiBase', required: false, placeholder: 'https://api.telegram.org' },
+    // A custom API base may embed a credential (userinfo or a query token), so
+    // it is treated as a secret like every other user-controlled endpoint URL.
+    { key: 'apiBase', labelKey: 'settings.push.field.apiBase', required: false, secret: true, placeholder: 'https://api.telegram.org' },
   ]),
   ntfy: fields([
     { key: 'topic', labelKey: 'settings.push.field.topic', required: true },
-    { key: 'server', labelKey: 'settings.push.field.server', required: false, placeholder: 'https://ntfy.sh' },
+    // The server may be a self-hosted ntfy guarded by a credential in the URL.
+    { key: 'server', labelKey: 'settings.push.field.server', required: false, secret: true, placeholder: 'https://ntfy.sh' },
     { key: 'token', labelKey: 'settings.push.field.token', required: false, secret: true, kind: 'password' },
   ]),
   gotify: fields([
-    { key: 'server', labelKey: 'settings.push.field.server', required: true, placeholder: 'https://gotify.example.com' },
+    // A self-hosted Gotify server may carry a credential in the URL.
+    { key: 'server', labelKey: 'settings.push.field.server', required: true, secret: true, placeholder: 'https://gotify.example.com' },
     { key: 'token', labelKey: 'settings.push.field.token', required: true, secret: true, kind: 'password' },
     { key: 'priority', labelKey: 'settings.push.field.priority', required: false, kind: 'number', placeholder: '5' },
   ]),
@@ -145,7 +152,8 @@ export const CHANNEL_FIELDS: Readonly<Record<ChannelType, readonly ChannelField[
   ]),
   pushdeer: fields([
     { key: 'pushKey', labelKey: 'settings.push.field.pushKey', required: true, secret: true, kind: 'password' },
-    { key: 'server', labelKey: 'settings.push.field.server', required: false, placeholder: 'https://api2.pushdeer.com' },
+    // A self-hosted PushDeer may guard its API with a credential in the URL.
+    { key: 'server', labelKey: 'settings.push.field.server', required: false, secret: true, placeholder: 'https://api2.pushdeer.com' },
   ]),
   qmsg: fields([
     { key: 'key', labelKey: 'settings.push.field.qmsgKey', required: true, secret: true, kind: 'password' },
@@ -153,19 +161,22 @@ export const CHANNEL_FIELDS: Readonly<Record<ChannelType, readonly ChannelField[
   ]),
   meow: fields([
     { key: 'nickname', labelKey: 'settings.push.field.nickname', required: true },
-    { key: 'server', labelKey: 'settings.push.field.server', required: false, placeholder: 'https://api.chuckfang.com' },
+    // A self-hosted MeoW API may carry a credential in the URL.
+    { key: 'server', labelKey: 'settings.push.field.server', required: false, secret: true, placeholder: 'https://api.chuckfang.com' },
   ]),
   kook: fields([
     { key: 'token', labelKey: 'settings.push.field.token', required: true, secret: true, kind: 'password' },
     { key: 'targetId', labelKey: 'settings.push.field.targetId', required: true, placeholder: '频道/用户 id' },
   ]),
   onebot: fields([
-    { key: 'server', labelKey: 'settings.push.field.server', required: true, placeholder: 'http://127.0.0.1:5700' },
+    // A local OneBot endpoint may carry a credential (access token) in the URL.
+    { key: 'server', labelKey: 'settings.push.field.server', required: true, secret: true, placeholder: 'http://127.0.0.1:5700' },
     { key: 'messageType', labelKey: 'settings.push.field.messageType', required: false, kind: 'select', options: ['private', 'group'] },
     { key: 'target', labelKey: 'settings.push.field.target', required: true, placeholder: 'QQ 号 / 群号' },
   ]),
   matrix: fields([
-    { key: 'server', labelKey: 'settings.push.field.server', required: true, placeholder: 'https://matrix.example.com' },
+    // A homeserver may guard its client API with a credential in the URL.
+    { key: 'server', labelKey: 'settings.push.field.server', required: true, secret: true, placeholder: 'https://matrix.example.com' },
     { key: 'roomId', labelKey: 'settings.push.field.roomId', required: true, placeholder: '!abc:example.com' },
     { key: 'token', labelKey: 'settings.push.field.token', required: true, secret: true, kind: 'password' },
   ]),

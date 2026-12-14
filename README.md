@@ -215,9 +215,11 @@ the browser's localStorage), written via a temp file plus a rename. Restart the 
 metadata marks it `secret`, the host answers the renderer with a `secretConfigured` boolean instead of the
 value, and the host re-applies the stored value when an edit leaves the field blank. This covers a token
 (Bark / Telegram / ntfy / Gotify / WxPusher / PushDeer / Qmsg / KOOK / Matrix / Pushover / WeCom / SMTP
-password), a signing secret (DingTalk / Feishu), and a credential-bearing webhook URL or custom header —
-DingTalk (`access_token` in the query), Feishu (hook credential in the path), Slack, Discord, and the generic
-webhook's `url` and `headers` (which may hold `Authorization` / an API key). A credential never appears in
+password), a signing secret (DingTalk / Feishu), and every user-controlled endpoint URL — DingTalk
+(`access_token` in the query), Feishu (hook credential in the path), Slack, Discord, the generic webhook's
+`url` and `headers` (which may hold `Authorization` / an API key), and each channel's `server` / API-base /
+endpoint field (Bark, Telegram, ntfy, Gotify, PushDeer, MeoW, OneBot, Matrix), which may carry a credential in
+its userinfo (`https://user:pass@host`), a query parameter, or a path segment. A credential never appears in
 page memory, a log line, a receipt, or a diagnostic message.
 
 **What to fill per channel.** `*` = required; the rest may stay empty.

@@ -698,6 +698,10 @@ function handleSoundLibrary(req: IncomingMessage, res: ServerResponse): void {
 
 /**
  * Answer the import route: copy one picked file into the custom folder.
+ *
+ * The body must be an object carrying a string `file`; any other JSON value
+ * (null, an array, a string, a number) is not a usable request and is answered
+ * with a single 400 before any filesystem work happens.
  * @param req - the raw request (JSON body: { file }).
  * @param res - the raw response.
  */
@@ -710,9 +714,12 @@ function handleImportSound(req: IncomingMessage, res: ServerResponse): void {
   readBody(req, outcome => {
     const parsed = parseJsonBody(outcome, res)
     if (!parsed.ok) return
-    let file = ''
-    if (isObject(parsed.value) && typeof parsed.value.file === 'string') file = parsed.value.file
-    const result = importSound(file)
+    if (!isObject(parsed.value) || typeof parsed.value.file !== 'string') {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'invalid-body' }))
+      return
+    }
+    const result = importSound(parsed.value.file)
     note('import sound: ' + ('name' in result ? result.name : result.error))
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify(result))
@@ -721,6 +728,9 @@ function handleImportSound(req: IncomingMessage, res: ServerResponse): void {
 
 /**
  * Answer the delete route: drop one imported custom sound.
+ *
+ * The body must be an object carrying a string `id`; any other JSON value is a
+ * single 400 before any filesystem work happens.
  * @param req - the raw request (JSON body: { id }).
  * @param res - the raw response.
  */
@@ -733,16 +743,22 @@ function handleDeleteSound(req: IncomingMessage, res: ServerResponse): void {
   readBody(req, outcome => {
     const parsed = parseJsonBody(outcome, res)
     if (!parsed.ok) return
-    let id: unknown = ''
-    if (isObject(parsed.value)) id = parsed.value.id
-    const ok = deleteSound(id)
-    note('delete sound: ' + String(id) + ' -> ' + String(ok))
+    if (!isObject(parsed.value) || typeof parsed.value.id !== 'string') {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'invalid-body' }))
+      return
+    }
+    const ok = deleteSound(parsed.value.id)
+    note('delete sound: ' + parsed.value.id + ' -> ' + String(ok))
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify({ ok }))
   })
 }
 /**
  * Answer the rename route: give one imported custom sound a new display name.
+ *
+ * The body must be an object carrying string `id` and `name`; any other JSON
+ * value is a single 400 before any filesystem work happens.
  * @param req - the raw request (JSON body: { id, name }).
  * @param res - the raw response.
  */
@@ -755,15 +771,14 @@ function handleRenameSound(req: IncomingMessage, res: ServerResponse): void {
   readBody(req, outcome => {
     const parsed = parseJsonBody(outcome, res)
     if (!parsed.ok) return
-    let id: unknown = ''
-    let name: unknown = ''
-    if (isObject(parsed.value)) {
-      id = parsed.value.id
-      name = parsed.value.name
+    if (!isObject(parsed.value) || typeof parsed.value.id !== 'string' || typeof parsed.value.name !== 'string') {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'invalid-body' }))
+      return
     }
-    const result = renameSound(id, name)
+    const result = renameSound(parsed.value.id, parsed.value.name)
     const ok = 'name' in result
-    note('rename sound: ' + String(id) + ' -> ' + String(name) + ' = ' + String(ok))
+    note('rename sound: ' + parsed.value.id + ' -> ' + parsed.value.name + ' = ' + String(ok))
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify(ok ? { ok: true, name: result.name } : { ok: false, problem: result.problem }))
   })

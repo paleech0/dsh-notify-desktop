@@ -30,6 +30,17 @@ export interface DispatchOptions {
     }) => Promise<FetchResponseLike>;
     /** Test seam: the socket factory used by the SMTP delivery (default node:net/node:tls). */
     readonly smtpSocketFactory?: (plan: SmtpPlan) => Socket;
+    /**
+     * Test seam: the socket factory used when a STARTTLS session upgrades to TLS
+     * (default node:tls). The upgrade hands the already-connected plain socket to
+     * this factory, so a test can substitute a socket that never completes the
+     * handshake and assert the timeout tears the upgrade down.
+     */
+    readonly tlsSocketFactory?: (opts: {
+        socket: Socket;
+        host: string;
+        servername: string;
+    }) => Socket;
 }
 /** One prepared HTTP request plus its business-code check. */
 export interface HttpCall {

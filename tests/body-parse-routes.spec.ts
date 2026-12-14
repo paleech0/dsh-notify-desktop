@@ -15,7 +15,7 @@ import { join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { apply, type BodyParseResult, type BodyReadOutcome, parseJsonBody } from '../src/index.ts'
-import { CHANNELS_ROUTE, PUSH_ROUTE, TEST_PUSH_ROUTE, FOCUS_HEADER } from '../src/protocol.ts'
+import { CHANNELS_ROUTE, PUSH_ROUTE, TEST_PUSH_ROUTE, FOCUS_HEADER, IMPORT_SOUND_ROUTE, DELETE_SOUND_ROUTE, RENAME_SOUND_ROUTE } from '../src/protocol.ts'
 import { channelsFile, readChannels } from '../src/channels-store.ts'
 
 /** A captured response: what the handler wrote, plus a second-write trap. */
@@ -308,5 +308,68 @@ describe('every body route answers exactly once', () => {
     expect(res.writes).toBe(1)
     expect(res.status).toBe(400)
     expect(res.ended).toBe(true)
+  })
+})
+
+describe('sound CRUD routes — object-shaped bodies only', () => {
+  // A JSON null, array, string or number is a legal JSON value but not a usable
+  // request for these routes; each must answer a single 400 and never run the
+  // underlying operation (which would degrade the value to an empty field).
+  const badBodies = ['null', '[]', '"hello"', '42']
+
+  it('rejects a non-object body on the import route with one 400', async () => {
+    for (const body of badBodies) {
+      const res = await drive(routes, IMPORT_SOUND_ROUTE, body)
+      expect(res.status, body).toBe(400)
+      expect(res.writes).toBe(1)
+      expect(JSON.parse(res.body).problem).toBe('invalid-body')
+    }
+  })
+
+  it('rejects a non-object body on the delete route with one 400', async () => {
+    for (const body of badBodies) {
+      const res = await drive(routes, DELETE_SOUND_ROUTE, body)
+      expect(res.status, body).toBe(400)
+      expect(res.writes).toBe(1)
+      expect(JSON.parse(res.body).problem).toBe('invalid-body')
+    }
+  })
+
+  it('rejects a non-object body on the rename route with one 400', async () => {
+    for (const body of badBodies) {
+      const res = await drive(routes, RENAME_SOUND_ROUTE, body)
+      expect(res.status, body).toBe(400)
+      expect(res.writes).toBe(1)
+      expect(JSON.parse(res.body).problem).toBe('invalid-body')
+    }
+  })
+
+  it('rejects a missing or wrong-typed field on each route with one 400', async () => {
+    const cases: Array<[string, string]> = [
+      [IMPORT_SOUND_ROUTE, '{}'],
+      [IMPORT_SOUND_ROUTE, '{"file":123}'],
+      [DELETE_SOUND_ROUTE, '{}'],
+      [DELETE_SOUND_ROUTE, '{"id":123}'],
+      [RENAME_SOUND_ROUTE, '{}'],
+      [RENAME_SOUND_ROUTE, '{"id":"x"}'],
+      [RENAME_SOUND_ROUTE, '{"id":"x","name":123}'],
+    ]
+    for (const [path, body] of cases) {
+      const res = await drive(routes, path, body)
+      expect(res.status, path + ' ' + body).toBe(400)
+      expect(res.writes).toBe(1)
+    }
+  })
+
+  it('never runs the operation when the body is a non-object (no side effect)', async () => {
+    // The delete route with a non-object body must not attempt a filesystem
+    // delete (which would silently report ok:false on an empty id). A 400 with
+    // exactly one write is the proof the operation was not reached.
+    for (const body of badBodies) {
+      const res = await drive(routes, DELETE_SOUND_ROUTE, body)
+      expect(res.status).toBe(400)
+      expect(res.writes).toBe(1)
+      expect(res.ended).toBe(true)
+    }
   })
 })
