@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { type NotifyScenario, type TextLibrary } from '../scenarios.ts';
 import { type NotifyKey } from './locales.ts';
 import type { TextDraft, TextSaveOutcome } from './texts.ts';
@@ -28,4 +29,4 @@ export interface TextManagerProps {
  * @param props - see {@link TextManagerProps}.
  * @returns the per-situation groups, editor and confirmations.
  */
-export declare function TextManager(props: TextManagerProps): JSX.Element;
+export declare function TextManager(props: TextManagerProps): ReactElement;

@@ -113,9 +113,8 @@ export const cssText = `
   line-height: 1.55;
   padding-left: 74px;
 }
-/* One box style for every numeric field and the style selector. */
-.dsh_notify_number,
-.dsh_notify_select {
+/* The numeric field's box style. */
+.dsh_notify_number {
   font: inherit;
   font-size: 13px;
   color: inherit;
@@ -125,26 +124,26 @@ export const cssText = `
   padding: 4px 8px;
   height: 30px;
   box-sizing: border-box;
+  width: 72px;
+  font-variant-numeric: tabular-nums;
 }
-.dsh_notify_number { width: 72px; font-variant-numeric: tabular-nums; }
-.dsh_notify_select {
-  min-width: 128px;
-  padding-right: 26px;
-  cursor: pointer;
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238f8f8f' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 9px center;
-}
-.dsh_notify_number:focus,
-.dsh_notify_select:focus {
+.dsh_notify_number:focus {
   outline: none;
   border-color: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.55));
 }
-.dsh_notify_number:disabled,
-.dsh_notify_select:disabled { opacity: 0.5; cursor: default; }
-.dsh_notify_select option { color: initial; }
+.dsh_notify_number:disabled { opacity: 0.5; cursor: default; }
+/*
+ * The reminder style popover: the shared picker, opened to the left because the
+ * control sits in a narrow column. A native <select> is not used — the 0.3.0
+ * shell paints its popup with invisible options (also on DSH's own read-aloud
+ * picker). The active option keeps the shared .is-selected colour and carries a
+ * check mark, so the selection is visible without opening the panel.
+ */
+.dsh_notify_remindPicker { display: flex; }
+.dsh_notify_remindPanel { right: auto; left: 0; width: 190px; }
+.dsh_notify_remindOption { display: flex; align-items: center; gap: 8px; }
+.dsh_notify_remindCheck { flex: 0 0 12px; font-size: 12px; color: var(--dsw-alias-brand-primary, #6b8afd); }
+.dsh_notify_remindOptionLabel { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Inline rename field: sits where the row's name sits, so the list does not jump. */
 .dsh_notify_renameInput {
   flex: 1 1 auto;

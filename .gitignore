@@ -10,3 +10,6 @@ docs/images/settings-notify*.png
 _*.json
 !package.json
 !dsh.plugin.json
+# Local sound sources: generate.py and the original-named copies of the wavs
+# in sounds/ (byte-identical). Finished sounds go in sounds/; never committed.
+/dsh-sounds/

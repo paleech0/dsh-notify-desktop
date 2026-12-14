@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { type TextTemplate } from '../scenarios.ts';
 import type { NotifyKey } from './locales.ts';
 /** Props of {@link TextPicker}. */
@@ -18,4 +19,4 @@ export interface TextPickerProps {
  * @param props - see {@link TextPickerProps}.
  * @returns the trigger and, while open, the two-section panel.
  */
-export declare function TextPicker(props: TextPickerProps): JSX.Element;
+export declare function TextPicker(props: TextPickerProps): ReactElement;

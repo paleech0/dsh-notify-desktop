@@ -27,13 +27,15 @@ clicking it brings the DSH window back to the front.
   (`GET /dsh-notify/debug`) instead of failing silently.
 - **Custom sounds can be renamed** from the "Custom sounds" card, Chinese names included; every situation using the
   file follows the new name.
-- **Compatibility.** Re-verified on DSH desktop **0.2.2-rc.3** with plugin 0.2.5 on 2026-11-14: the host and
-  client halves load, the `notify` projection is delivered, every host route answers, the settings page renders,
-  and a real unfocused turn end raises the host toast with its sound
-  ([evidence](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)). The per-situation sound/text picks, the
+- **Compatibility.** Re-verified on DSH desktop **0.3.0-rc.1** with plugin 0.3.0 on 2026-12-13: the smoke gate
+  is green (typecheck, 23 files / 157 tests, build, smoke), the host and client halves load, the `notify`
+  projection is delivered, every host route answers, and the host toast channel raises a toast
+  ([evidence](docs/acceptance/2026-12-13-dsh-0.3.0-rc.1-compat.md)). The client half runs on the shell's React 19
+  module table. The real unfocused turn-end end-to-end was last verified on 0.2.2-rc.3
+  ([evidence](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)); the per-situation sound/text picks, the
   reminder styles, custom-sound import and the language switch were last exercised on 0.2.2-rc.1
-  ([evidence](docs/acceptance/2026-11-06-bilingual-ui.md)) and were not re-clicked on rc.3. The declared range is
-  unchanged (`>=0.2.0-rc.2 <0.3.0-0`).
+  ([evidence](docs/acceptance/2026-11-06-bilingual-ui.md)). The declared range is now `^0.3.0-rc.1` in the
+  top-level `engines.dsh`.
 
 ## What you get
 
@@ -54,7 +56,7 @@ clicking it brings the DSH window back to the front.
   notifications or come back to the window.
 - **Click to come back** — the toast raises the DSH window; it deliberately does not jump to the session.
 
-Requirements: Windows and the DSH desktop app (profile `desktop`), runtime 0.2.x. `ffmpeg` on `PATH` is
+Requirements: Windows and the DSH desktop app (profile `desktop`), runtime 0.3.x. `ffmpeg` on `PATH` is
 optional and only used to transcode custom sounds that are not `.wav`.
 
 ## Install
@@ -195,17 +197,19 @@ this file by hand** — the client loads it once at start-up.
 
 | | |
 |---|---|
-| Verified on | DSH desktop **0.2.2-rc.3** (plugin 0.2.5, 2026-11-14): host and client loading, projection delivery, every host route, the settings page rendering, and a real unfocused turn-end notification with its sound ([evidence](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)). The per-situation sound/text picks, the reminder styles, custom-sound import and the language switch were last exercised on 0.2.2-rc.1 ([evidence](docs/acceptance/2026-11-06-bilingual-ui.md)); earlier runs — 0.2.1-rc.5 (toast identity) and rc.3 / rc.2 / 0.2.0-rc.2 — are kept in `docs/acceptance/` |
-| Declared range | `>=0.2.0-rc.2 <0.3.0-0` (the loader's semver gate) — this lets the loader **accept** the whole 0.2 line from 0.2.0-rc.2 on, prereleases included; **only the versions verified above are tested — anything else inside the range is allowed but not guaranteed**. 0.2.0-rc.1 and older, and 0.3.x, are outside it |
+| Verified on | DSH desktop **0.3.0-rc.1** (plugin 0.3.0, 2026-12-13): smoke gate green (typecheck, 23 files / 157 tests, build, smoke), host and client loading, projection delivery, every host route, and the host toast channel ([evidence](docs/acceptance/2026-12-13-dsh-0.3.0-rc.1-compat.md)); the client bundle runs on the shell's React 19.3 module table; the real unfocused turn-end end-to-end was last verified on 0.2.2-rc.3 ([evidence](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)); the per-situation sound/text picks, the reminder styles, custom-sound import and the language switch were last exercised on 0.2.2-rc.1 ([evidence](docs/acceptance/2026-11-06-bilingual-ui.md)); earlier runs are kept in `docs/acceptance/` |
+| Declared range | `^0.3.0-rc.1` in the top-level `engines.dsh`, the field the loader reads first — this **accepts** every 0.3.x release from rc.1 on, prereleases included; **only the version verified above is tested — anything else inside the range is allowed but not guaranteed**. 0.2.x is outside it |
 | Platform | Windows desktop profile only; the web profile has no toast channel and is untested |
-| Seam check | The 0.2.2 runtime image ships no `.d.ts`; every seam used here was checked against its compiled JS and still matches |
+| Seam check | The 0.3.0 runtime image ships no `.d.ts` either; every seam used here was re-checked against the `dsh-v0.3.0-rc.1` source tree and the published 0.3.0-rc.1 type packages, and the built bundle loads on 0.3.0-rc.1 |
 
-The compatibility claim lives in both `dsh.engines.dsh` and `peerDependencies.@deepseek-ai/dsh` (kept
-identical). The loader checks it with `semver.satisfies(runtime, range, { includePrerelease: true })`; a
-mismatch makes it skip the plugin rather than load it. On another runtime, grant an exemption:
+The compatibility claim lives in the top-level `engines.dsh` (`^0.3.0-rc.1`) and is mirrored in
+`peerDependencies.@deepseek-ai/dsh`. A `dsh.engines` object is **not** read by the loader — the 0.2.x manifest
+declared the range there, which is why 0.3.0 skipped the bundle. The loader checks the range with
+`semver.satisfies(runtime, range, { includePrerelease: true })`; a mismatch makes it skip the plugin rather than
+load it. On another runtime, grant an exemption:
 
 ```powershell
-dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.2.1 --dsh-version <your-version> --accept-risk
+dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.3.0 --dsh-version <your-version> --accept-risk
 ```
 
 ## How it works

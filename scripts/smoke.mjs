@@ -19,7 +19,7 @@ const checks = [
   ['client: three reminder styles', client.includes('只提醒一次') && client.includes('反复提醒') && client.includes('常驻提醒')],
   ['client: rename action', client.includes('重命名')],
   ['client: two-line sound row', client.includes('dsh_notify_soundItemActions')],
-  ['client: shared control box', client.includes('dsh_notify_number') && client.includes('dsh_notify_select')],
+  ['client: reminder-style picker', client.includes('dsh_notify_number') && client.includes('dsh_notify_remindOption')],
   ['client: sticky reminder copy', client.includes('一直留在屏幕上')],
   // The bundle keeps the quotes escaped inside its string literals.
   ['host: reminder-scenario toast', host.includes('scenario=\\"reminder\\"') && host.includes('<actions><action content=')],

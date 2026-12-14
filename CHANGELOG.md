@@ -4,6 +4,41 @@ All notable changes to this plugin are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-13
+
+### Changed
+
+- **DSH desktop 0.3.0-rc.1 compatibility.** The declared requirement now lives in the top-level `engines.dsh`
+  (`^0.3.0-rc.1`), the field the loader reads first. The previous declaration sat in a nested `dsh.engines`
+  object that the loader ignores, so 0.3.0 skipped the bundle and the plugin page reported it as incompatible.
+  0.2.x is no longer accepted; `peerDependencies.@deepseek-ai/dsh` mirrors the same range.
+- **The client half runs on React 19.** The shell provides React 19.3 from the module table, so the bundle now
+  compiles against `@types/react` 19.3: component return types use `ReactElement` instead of the removed global
+  `JSX.Element`, and the slot/locale type imports use the `/client` entry points 0.3.0 recommends.
+- Build and type-check dependencies align with the 0.3.0-rc.1 release (`@deepseek-ai/*` 0.3.0-rc.1,
+  `@deepseek-ai/cordis` 4.2.0, React 19 types). `zod` is pinned to `4.6.6`, the version the published DSH
+  packages depend on: a second zod copy makes the projection schemas incompatible and drives `tsc` past its heap
+  limit.
+- `devDependencies` now declare the DSH peer type packages a fresh checkout needs (agent, attachment, llm,
+  client-store, subagent, workspace, …). A clean `pnpm install` used to leave those imports unresolved, which
+  `skipLibCheck` silently degraded to `any` and broke the projection types; the other checkout only passed
+  because a parent `node_modules` happened to satisfy them.
+
+### Performance
+
+- The session-list publish path is cheaper: a session whose `notify` projection reference is unchanged is skipped
+  entirely, and the dead-session sweep runs only when the id set changed. Measured on 50 sessions / 3000 publishes
+  with unchanged projections: **10.6 µs per publish** (the previous pass cost 38.9 µs).
+- The scan deliberately runs inline from the list subscription rather than on an animation frame or a timer:
+  Chromium stops frames (and throttles timers) while the window is hidden, and a minimized DSH window is exactly
+  when a finished turn must still raise its toast. A deferred scan was measured to silently disable that path
+  during the 0.3.0-rc.1 smoke test, so the optimization stops at the per-publish work, not at when it runs.
+
+### Removed
+
+- `dsh.plugin.json`. Neither the 0.2 nor the 0.3 loader reads it (`package.json` `dsh` is the bundle manifest),
+  and it duplicated fields that could drift.
+
 ## [0.2.5] - 2026-11-07
 
 ### Fixed

@@ -8,6 +8,7 @@
  * line tall and the list scannable.
  */
 import { useEffect, useRef, useState } from 'react'
+import type { ReactElement } from 'react'
 import { SOUND_CHOICES, type SoundId, type SoundLibrary } from '../types.ts'
 import type { NotifyKey } from './locales.ts'
 
@@ -54,7 +55,7 @@ export interface SoundPickerProps {
  * @param props - see {@link SoundPickerProps}.
  * @returns the trigger and, while open, the grouped panel.
  */
-export function SoundPicker(props: SoundPickerProps): JSX.Element {
+export function SoundPicker(props: SoundPickerProps): ReactElement {
   const [open, setOpen] = useState(false)
   // Collapsed by default: the Windows section alone holds twenty entries, and
   // an expanded one would push the other two sections out of the panel.

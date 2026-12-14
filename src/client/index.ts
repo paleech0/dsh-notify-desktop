@@ -158,6 +158,10 @@ export function apply(ctx: ClientContext): void {
   const observedTurn = new Map<string, number>()
   const knownPending = new Map<string, Set<string>>()
   const waits = new Map<string, PendingWait>()
+  /** Last notify projection seen per session: a stable reference means "unchanged". */
+  const lastProjection = new Map<string, unknown>()
+  /** The previous tick's session ids, compared without allocating a Set per publish. */
+  let lastTickIds: readonly string[] | undefined
   /** Highest question sequence already handled from the host queue. */
   let questionSeq = 0
 
@@ -415,6 +419,12 @@ export function apply(ctx: ClientContext): void {
       const summary = state.byId[id]
       if (summary === undefined) continue
       const projection = summary.projectionValues?.[NOTIFY_PROJECTION_KEY]
+      // The projection unit reuses its view reference while nothing it folds
+      // changed, so a stable reference cannot yield a new notification input:
+      // skip the whole per-session pass (most publishes during a turn only move
+      // rows this plugin does not read).
+      if (lastProjection.has(id) && lastProjection.get(id) === projection) continue
+      lastProjection.set(id, projection)
       // The cheap shape is the whole comparison key. Building the pending id
       // list and the workspace name for every session on every tick was the
       // bulk of this loop's work, and neither is needed until something changed
@@ -542,13 +552,40 @@ export function apply(ctx: ClientContext): void {
       knownPending.set(id, previous)
     }
 
-    // Drop state for sessions that are gone.
-    const liveSessions = new Set<string>(state.ids)
-    for (const id of [...observedTurn.keys()]) if (!liveSessions.has(id)) observedTurn.delete(id)
-    for (const id of [...knownPending.keys()]) if (!liveSessions.has(id)) knownPending.delete(id)
-    for (const id of [...seenShape.keys()]) if (!liveSessions.has(id)) seenShape.delete(id)
-    for (const entry of [...waits.values()]) if (!liveSessions.has(entry.sessionId)) waits.delete(entry.key)
+    // Drop state for sessions that are gone, but only when the id set actually
+    // changed: a streaming publish keeps the same ids and used to pay four map
+    // sweeps plus one Set allocation per publish.
+    const ids = state.ids
+    let idsChanged = lastTickIds === undefined || lastTickIds.length !== ids.length
+    if (!idsChanged) {
+      for (let index = 0; index < ids.length; index += 1) {
+        if (lastTickIds?.[index] !== ids[index]) {
+          idsChanged = true
+          break
+        }
+      }
+    }
+    if (idsChanged) {
+      lastTickIds = ids
+      const liveSessions = new Set<string>(ids)
+      for (const id of [...observedTurn.keys()]) if (!liveSessions.has(id)) observedTurn.delete(id)
+      for (const id of [...knownPending.keys()]) if (!liveSessions.has(id)) knownPending.delete(id)
+      for (const id of [...seenShape.keys()]) if (!liveSessions.has(id)) seenShape.delete(id)
+      for (const id of [...lastProjection.keys()]) if (!liveSessions.has(id)) lastProjection.delete(id)
+      for (const entry of [...waits.values()]) if (!liveSessions.has(entry.sessionId)) waits.delete(entry.key)
+    }
   }
+
+  /*
+   * The scan runs synchronously from the list subscription, never deferred to
+   * a frame or a timer: Chromium stops animation frames (and throttles timers)
+   * while the window is hidden, and a minimized DSH window is exactly when a
+   * finished turn must still raise its toast. Deferring the scan there silently
+   * disabled the plugin's main path (measured in a minimized-window smoke
+   * test). The per-publish cost is held down inside tick instead: sessions
+   * whose notify projection reference is unchanged are skipped, and the
+   * dead-session sweep runs only when the id set changed.
+   */
 
   /**
    * Poll the host's question queue and notify for every new open question.

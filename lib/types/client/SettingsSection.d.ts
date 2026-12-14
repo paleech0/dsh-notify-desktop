@@ -1,4 +1,5 @@
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
+import type { ReactElement } from 'react';
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client';
 import { type NotifySettings, type PluginLanguage, type SoundLibrary } from '../types.ts';
 import { type NotifyScenario } from '../scenarios.ts';
 import { type NotifyKey } from './locales.ts';
@@ -48,4 +49,4 @@ export type NotifySectionProps = PropsRuntime<'settings.section'> & InjectFace<N
  * @param props - section props supplied by the settings slot.
  * @returns the rendered section.
  */
-export declare function NotifySettingsSection(props: NotifySectionProps): JSX.Element;
+export declare function NotifySettingsSection(props: NotifySectionProps): ReactElement;

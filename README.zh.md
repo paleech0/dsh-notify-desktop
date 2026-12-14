@@ -22,11 +22,12 @@
   `.wav.part` 这个后缀，于是 mp3 / flac 等格式静音、也不生成缓存。现已修正；同时宿主在子进程异常退出时会把错误写进
   诊断环（`GET /dsh-notify/debug`），不再无声失败。
 - **自定义音效可以重命名**：在「自定义音效」里点「重命名」，支持中文名；正在使用它的情况会自动改成新名字。
-- **兼容性**：在 DSH 桌面端 **0.2.2-rc.3** 上用插件 0.2.5 复核通过（2026-11-14）：宿主与客户端双双加载、会话投影投递、
-  宿主路由全部应答、设置页正常渲染，且无焦点真实回合结束能弹出宿主 Toast 并播放音效
-  （[证据](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)）。按情况的音效/文本选择、催办三种样式、
-  自定义音效导入与语言切换，最近一次逐项验收是在 0.2.2-rc.1（[证据](docs/acceptance/2026-11-06-bilingual-ui.md)），
-  本轮未在 rc.3 重跑；声明范围不变（`>=0.2.0-rc.2 <0.3.0-0`）。
+- **兼容性**：在 DSH 桌面端 **0.3.0-rc.1** 上用插件 0.3.0 复核通过（2026-12-13）：工程闸门全绿（typecheck、
+  23 文件 / 157 测试、build、smoke）、宿主与客户端加载、会话投影投递、宿主路由全部应答、宿主 Toast 通道正常
+  （[证据](docs/acceptance/2026-12-13-dsh-0.3.0-rc.1-compat.md)）。客户端跑在宿主模块表提供的 React 19 上。
+  无焦点真实回合结束的端到端上次在 0.2.2-rc.3 验证（[证据](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)）；
+  按情况的音效/文本、催办三种样式、自定义音效导入与语言切换最近一次逐项验收在 0.2.2-rc.1
+  （[证据](docs/acceptance/2026-11-06-bilingual-ui.md)）。声明范围改为顶层 `engines.dsh` 里的 `^0.3.0-rc.1`。
 
 ## 它能给你什么
 
@@ -42,7 +43,7 @@
 - **不会一直响** —— 文件类音效最长 8 秒；关掉总开关、切到「仅通知」、或切回 DSH 窗口，正在响的**立刻停**。
 - **点击回前台** —— 通知只把窗口拉回前台，**刻意不跳转会话**（更可预测）。
 
-**环境要求**：Windows + DSH 桌面端（profile `desktop`），运行时 0.2.x。`ffmpeg` 可选（仅用于把非 `.wav` 的自定义音效转码），
+**环境要求**：Windows + DSH 桌面端（profile `desktop`），运行时 0.3.x。`ffmpeg` 可选（仅用于把非 `.wav` 的自定义音效转码），
 放在 `PATH` 里即可。
 
 ## 安装
@@ -170,17 +171,18 @@ scoop install ffmpeg           # 已装 Scoop
 
 | | |
 |---|---|
-| 实测版本 | DSH 桌面端 **0.2.2-rc.3**（插件 0.2.5，2026-11-14）：宿主与客户端加载、会话投影投递、宿主路由全部应答、设置页渲染、无焦点真实回合结束通知（含音效）实测通过（[证据](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)）；按情况音效/文本、催办三种样式、自定义音效导入与语言切换最近一次逐项验收在 0.2.2-rc.1（[证据](docs/acceptance/2026-11-06-bilingual-ui.md)）；更早的 0.2.1-rc.5（Toast 身份自适应）与 rc.3 / rc.2 / 0.2.0-rc.2 记录见 `docs/acceptance/` |
-| 声明范围 | `>=0.2.0-rc.2 <0.3.0-0`（semver 加载闸门）—— 表示**加载器会放行**从 0.2.0-rc.2 起的整条 0.2 线（含预发布）；**只有上表实测版本经过验证，范围内其它版本不保证**。0.2.0-rc.1 及更早、0.3.x 不在范围内 |
+| 实测版本 | DSH 桌面端 **0.3.0-rc.1**（插件 0.3.0，2026-12-13）：工程闸门全绿（typecheck / 23 文件 157 测试 / build / smoke）、宿主与客户端加载、会话投影投递、宿主路由全部应答、宿主 Toast 通道正常（[证据](docs/acceptance/2026-12-13-dsh-0.3.0-rc.1-compat.md)）；客户端 bundle 跑在宿主 React 19.3 模块表上；无焦点真实回合结束上次在 0.2.2-rc.3 验证（[证据](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)）；按情况音效/文本、催办三种样式、自定义音效导入与语言切换最近一次逐项验收在 0.2.2-rc.1（[证据](docs/acceptance/2026-11-06-bilingual-ui.md)）；更早记录见 `docs/acceptance/` |
+| 声明范围 | 顶层 `engines.dsh` 的 `^0.3.0-rc.1`（加载器优先读这个字段）—— 表示**加载器会放行**从 0.3.0-rc.1 起的整条 0.3 线（含预发布）；**只有上表实测版本经过验证，范围内其它版本不保证**。0.2.x 不在范围内 |
 | 平台 | 仅 Windows 桌面端 profile；web profile 没有 Toast 通道，未验证 |
-| seam 核对 | 0.2.2 运行时镜像不带 `.d.ts`；本插件用到的全部 seam 均按其编译 JS 复核通过 |
+| seam 核对 | 0.3.0 运行时镜像同样不带 `.d.ts`；本插件用到的全部 seam 已按 `dsh-v0.3.0-rc.1` 源码树与 npm 0.3.0-rc.1 类型包复核，并实测构建产物能在 0.3.0-rc.1 上加载 |
 
-兼容声明同时写在 `dsh.engines.dsh` 和 `peerDependencies.@deepseek-ai/dsh`（两处保持一致）；
+兼容声明写在**顶层 `engines.dsh`**（`^0.3.0-rc.1`），并在 `peerDependencies.@deepseek-ai/dsh` 里镜像同一区间。
+`dsh.engines` 这种嵌套对象**宿主不读** —— 0.2.x 的声明就写在那里，所以 0.3.0 直接把整个 bundle 跳过了。
 加载器用 `semver.satisfies(runtime, range, { includePrerelease: true })` 判定，**不匹配会直接跳过该插件**（不加载）。
 运行时不在范围内时，可以显式豁免：
 
 ```powershell
-dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.2.1 --dsh-version <你的版本> --accept-risk
+dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.3.0 --dsh-version <你的版本> --accept-risk
 ```
 
 ## 工作原理

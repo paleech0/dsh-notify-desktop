@@ -12,9 +12,9 @@
  * Every control writes straight through to the persisted store, except the
  * sound and text libraries, which live in the host (a folder and a JSON file).
  */
-import { useEffect, useState, useSyncExternalStore } from 'react'
-import type { ReactNode } from 'react'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import type { ReactElement, ReactNode } from 'react'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { DEFAULT_SETTINGS, REMINDER_MODES, type NotifyMode, type NotifySettings, type PluginLanguage, type ReminderMode, type SoundId, type SoundLibrary } from '../types.ts'
 import {
   SCENARIO_IDS,
@@ -95,7 +95,7 @@ function Toggle(props: {
   desc?: string
   disabled?: boolean
   onChange: (checked: boolean) => void
-}): JSX.Element {
+}): ReactElement {
   return (
     <div className={props.disabled === true ? 'dsh_notify_row dsh_notify_rowDisabled' : 'dsh_notify_row'}>
       <input
@@ -123,7 +123,7 @@ function Collapse(props: {
   open: boolean
   onToggle: () => void
   children: ReactNode
-}): JSX.Element {
+}): ReactElement {
   return (
     <div className="dsh_notify_customRow dsh_notify_collapse">
       <button
@@ -269,7 +269,7 @@ const LANGUAGE_OPTIONS: readonly { readonly value: PluginLanguage; readonly labe
  * @param props - section props supplied by the settings slot.
  * @returns the rendered section.
  */
-export function NotifySettingsSection(props: NotifySectionProps): JSX.Element {
+export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
   const settings = useSyncExternalStore(props.store.subscribe, props.store.getSnapshot)
   // The plugin's own language: a store choice, or the DSH locale while it is
   // "auto". Subscribing to both is what makes the toggle (and a DSH language
@@ -286,6 +286,8 @@ export function NotifySettingsSection(props: NotifySectionProps): JSX.Element {
   const [renameDraft, setRenameDraft] = useState('')
   const [soundsOpen, setSoundsOpen] = useState(false)
   const [textsOpen, setTextsOpen] = useState(false)
+  const [reminderOpen, setReminderOpen] = useState(false)
+  const reminderPicker = useRef<HTMLDivElement | null>(null)
   const t = props.tr
   const readCache = props.cacheInfo
   const wipeCache = props.clearCache
@@ -304,6 +306,26 @@ export function NotifySettingsSection(props: NotifySectionProps): JSX.Element {
       setLibrary(next)
     }, () => undefined)
   }, [readCache, readLibrary])
+
+  // The reminder-style popover closes like the other pickers: outside click or
+  // Escape. A native select cannot be used here — this shell paints its popup
+  // with invisible options (also on DSH's own read-aloud picker).
+  useEffect(() => {
+    if (!reminderOpen) return undefined
+    const onPointerDown = (event: MouseEvent): void => {
+      const node = reminderPicker.current
+      if (node !== null && event.target instanceof Node && !node.contains(event.target)) setReminderOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setReminderOpen(false)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [reminderOpen])
 
   /**
    * The display label of one sound id.
@@ -641,18 +663,54 @@ export function NotifySettingsSection(props: NotifySectionProps): JSX.Element {
             <div className="dsh_notify_remindRow">
               <span className="dsh_notify_remindLabel">{t('settings.remind.modeLabel')}</span>
               <div className="dsh_notify_remindControl">
-                <select
-                  className="dsh_notify_select"
-                  disabled={!formEnabled}
-                  value={settings.reminderMode}
-                  onChange={event => {
-                    props.set({ reminderMode: event.target.value as ReminderMode })
-                  }}
-                >
-                  {REMINDER_MODES.map(mode => (
-                    <option key={mode} value={mode}>{t(REMIND_MODE_KEYS[mode])}</option>
-                  ))}
-                </select>
+                {/*
+                  A self-drawn picker, not a native <select>: the 0.3.0 shell
+                  paints a native select's popup with invisible options (also on
+                  DSH's own read-aloud picker). This panel is ours, so every
+                  option is readable and the active one carries a check mark.
+                */}
+                <div className="dsh_notify_picker dsh_notify_remindPicker" ref={reminderPicker}>
+                  <button
+                    type="button"
+                    className="dsh_notify_pickerTrigger"
+                    aria-haspopup="listbox"
+                    aria-expanded={reminderOpen}
+                    disabled={!formEnabled}
+                    onClick={() => {
+                      setReminderOpen(!reminderOpen)
+                    }}
+                  >
+                    <span className="dsh_notify_pickerValue">{t(REMIND_MODE_KEYS[settings.reminderMode])}</span>
+                    <span className="dsh_notify_pickerCaret" aria-hidden="true" />
+                  </button>
+                  {!reminderOpen ? null : (
+                    <div
+                      className="dsh_notify_pickerPanel dsh_notify_remindPanel"
+                      role="listbox"
+                      aria-label={t('settings.remind.modeLabel')}
+                    >
+                      {REMINDER_MODES.map(mode => (
+                        <button
+                          key={mode}
+                          type="button"
+                          role="option"
+                          aria-selected={settings.reminderMode === mode}
+                          className={'dsh_notify_pickerOption dsh_notify_remindOption'
+                            + (settings.reminderMode === mode ? ' is-selected' : '')}
+                          onClick={() => {
+                            props.set({ reminderMode: mode })
+                            setReminderOpen(false)
+                          }}
+                        >
+                          <span className="dsh_notify_remindCheck" aria-hidden="true">
+                            {settings.reminderMode === mode ? '✓' : ''}
+                          </span>
+                          <span className="dsh_notify_remindOptionLabel">{t(REMIND_MODE_KEYS[mode])}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 {settings.reminderMode === 'repeat' ? (
                   <>
                     <span className="dsh_notify_remindHint">{t('settings.remind.every')}</span>

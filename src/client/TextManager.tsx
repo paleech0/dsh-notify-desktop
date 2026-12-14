@@ -9,6 +9,7 @@
  * which those are.
  */
 import { useState } from 'react'
+import type { ReactElement } from 'react'
 import {
   DEFAULT_BODY_TEMPLATE,
   DEFAULT_TITLE_TEMPLATE,
@@ -77,7 +78,7 @@ export interface TextManagerProps {
  * @param props - see {@link TextManagerProps}.
  * @returns the per-situation groups, editor and confirmations.
  */
-export function TextManager(props: TextManagerProps): JSX.Element {
+export function TextManager(props: TextManagerProps): ReactElement {
   const [editor, setEditor] = useState<EditorState | null>(null)
   const [problem, setProblem] = useState<NotifyKey | null>(null)
   const [saving, setSaving] = useState(false)
@@ -275,7 +276,7 @@ function Field(props: {
   /** Render the value in the half-mono template font (placeholders line up). */
   mono?: boolean
   onChange: (value: string) => void
-}): JSX.Element {
+}): ReactElement {
   const count = String(props.value.length) + '/' + String(props.limit)
   const mono = props.mono === true ? ' dsh_notify_mono' : ''
   return (
@@ -308,7 +309,7 @@ function Field(props: {
 }
 
 /** The inline editor for one template. */
-function TextEditor(props: TextEditorProps): JSX.Element {
+function TextEditor(props: TextEditorProps): ReactElement {
   const title = props.state.title === '' ? DEFAULT_TITLE_TEMPLATE : props.state.title
   const body = props.state.body === '' ? DEFAULT_BODY_TEMPLATE : props.state.body
   const previewTitle = renderTitle(title, props.parts)

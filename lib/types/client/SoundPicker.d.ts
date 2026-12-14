@@ -1,3 +1,4 @@
+import type { ReactElement } from 'react';
 import { type SoundId, type SoundLibrary } from '../types.ts';
 import type { NotifyKey } from './locales.ts';
 /** Props of {@link SoundPicker}. */
@@ -20,4 +21,4 @@ export interface SoundPickerProps {
  * @param props - see {@link SoundPickerProps}.
  * @returns the trigger and, while open, the grouped panel.
  */
-export declare function SoundPicker(props: SoundPickerProps): JSX.Element;
+export declare function SoundPicker(props: SoundPickerProps): ReactElement;
