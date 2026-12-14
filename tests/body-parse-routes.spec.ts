@@ -375,6 +375,42 @@ describe('test-push route — no accidental test-all', () => {
       globalThis.fetch = originalFetch
     }
   })
+
+  it('never leaks a credential-bearing endpoint through the test-send response', async () => {
+    // The user configures a webhook URL carrying `user:password@` userinfo and
+    // a query token. The failure must be reported (not silently ok) but the
+    // serialized response must not expose the username, the password, or the
+    // token — the same masking boundary the secret URL field keeps for values
+    // must hold for error text.
+    const { status: saved, payload: savedPayload } = await post(routes, CHANNELS_ROUTE, JSON.stringify({
+      action: 'save',
+      channel: { type: 'webhook', enabled: true, label: 'cred', fields: { url: 'https://alice:password@example.invalid/hook?token=SECRET' }, scenarios: [] },
+    }))
+    expect(saved).toBe(200)
+    const id = (savedPayload as { channel?: { id?: string } })?.channel?.id ?? ''
+    expect(id).not.toBe('')
+
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = (async () => {
+      // The real fetch rejects a userinfo URL with the URL in the message.
+      throw new TypeError('Request cannot be constructed from a URL that includes credentials: https://alice:password@example.invalid/hook?token=SECRET')
+    }) as unknown as typeof fetch
+    try {
+      const { status, payload } = await post(routes, TEST_PUSH_ROUTE, JSON.stringify({ id }))
+      expect(status).toBe(200)
+      const text = JSON.stringify(payload)
+      expect(text).not.toContain('alice')
+      expect(text).not.toContain('password')
+      expect(text).not.toContain('SECRET')
+      const receipts = (payload as { receipts?: Array<{ ok?: boolean; error?: string }> }).receipts ?? []
+      expect(receipts).toHaveLength(1)
+      // The send is a failure — the user must know it did not go out.
+      expect(receipts[0]?.ok).toBe(false)
+      expect(receipts[0]?.error).toBeDefined()
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
 })
 
 describe('every body route answers exactly once', () => {

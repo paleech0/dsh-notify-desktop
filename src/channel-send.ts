@@ -75,9 +75,82 @@ export class ChannelBuildError extends Error {}
 
 const enc = encodeURIComponent
 
-/** Strip a trailing slash so `server + '/path'` never doubles it. */
-function base(server: string, fallback: string): string {
-  return (server.trim() === '' ? fallback : server.trim()).replace(/\/+$/, '')
+/** A userinfo credential embedded in a URL (`https://user:pass@host/…`). */
+const USERINFO_RE = /^[^@\s/]+@/
+
+/**
+ * Map an error to the message a receipt may carry.
+ *
+ * A `fetch` rejection for a URL that embeds `user:password@` userinfo puts the
+ * whole URL in the error message (`Request cannot be constructed from a URL
+ * that includes credentials: …`). Returning that raw message to the renderer
+ * would expose the username, the password and any query token the user placed
+ * in the endpoint — exactly the boundary the secret URL fields exist to keep.
+ * Every other failure this send path can produce (timeout, HTTP status,
+ * business code, config) is already a stable non-sensitive string, so only the
+ * credential-bearing parts of any URL in the message are redacted; the rest of
+ * the message (what went wrong) passes through unchanged.
+ */
+function safeSendError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error)
+  return raw
+    .replace(/(https?:\/\/)[^@\s/]+@/g, '$1[redacted]@')
+    .replace(/([?&](?:token|access[_-]?token|key|secret|password|api[_-]?key|apikey)=)[^&\s"']+/gi, '$1[redacted]')
+}
+
+/**
+ * The message a receipt carries for a failed send, with any credential-bearing
+ * URL redacted. Exported so the redaction itself is testable; the receipt
+ * boundary (where this is applied) is tested through {@link sendToChannel}.
+ */
+export function receiptErrorMessage(error: unknown): string {
+  return safeSendError(error)
+}
+
+/**
+ * Reject a URL that embeds `user:password@` userinfo before it reaches a
+ * request. The transport cannot use userinfo (Node's `fetch` refuses such a
+ * URL), so silently dropping the credentials would break the channel; instead
+ * the config is refused with a clear, non-sensitive message that names the
+ * real fix — use the provider's token/secret field.
+ */
+function assertNoUserinfo(url: string): void {
+  const authority = /^https?:\/\/([^@\s/]+@)/.exec(url)
+  if (authority !== null && USERINFO_RE.test(authority[1] ?? '')) {
+    throw new ChannelBuildError('endpoint URL must not embed userinfo credentials; use the token/secret field instead')
+  }
+}
+
+/**
+ * Append an endpoint path to a base URL, preserving the base's query.
+ *
+ * String concatenation (`base + '/send_msg'`) corrupts a base carrying query
+ * credentials: `http://127.0.0.1:5700?access_token=abc` becomes
+ * `…?access_token=abc/send_msg` and the path lands inside the token value.
+ * The WHATWG `URL` API appends to `pathname` and keeps `search`, so the path
+ * stays a path and the query stays a query.
+ * @param baseUrl - the configured server/endpoint (may carry a path prefix and
+ *   query credentials).
+ * @param path - the endpoint path, starting with `/`.
+ * @param query - extra query pairs to set (added to, never replacing, existing
+ *   ones).
+ * @returns the joined URL string.
+ */
+function withPath(baseUrl: string, path: string, query?: Readonly<Record<string, string>>): string {
+  const url = new URL(baseUrl)
+  const prefix = url.pathname.replace(/\/+$/, '')
+  url.pathname = prefix + path
+  if (query !== undefined) {
+    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value)
+  }
+  return url.toString()
+}
+
+/** Resolve the configured server with its default, and refuse userinfo. */
+function serverUrl(server: string, fallback: string): string {
+  const resolved = (server.trim() === '' ? fallback : server.trim())
+  assertNoUserinfo(resolved)
+  return resolved
 }
 
 /** Parse an optional JSON object of string header values. */
@@ -230,6 +303,7 @@ export function buildHttpCall(channel: ChannelConfig, message: PushMessage, now:
     }
     case 'webhook': {
       const url = need(channel, 'url', 'url')
+      assertNoUserinfo(url)
       const headers = { 'content-type': 'application/json; charset=utf-8', ...parseHeaderMap(f('headers')) }
       const jsonBody = f('jsonBody')
       let body: string
@@ -254,12 +328,12 @@ export function buildHttpCall(channel: ChannelConfig, message: PushMessage, now:
     }
     case 'bark': {
       const deviceKey = need(channel, 'deviceKey', 'device key')
-      const server = base(f('server'), 'https://api.day.app')
+      const server = serverUrl(f('server'), 'https://api.day.app')
       const payload: Record<string, string> = { title: message.title, body: joinedText(message) }
       if (f('sound') !== '') payload['sound'] = f('sound')
       if (f('group') !== '') payload['group'] = f('group')
       return {
-        url: server + '/' + enc(deviceKey),
+        url: withPath(server, '/' + enc(deviceKey)),
         method: 'POST',
         headers: { 'content-type': 'application/json; charset=utf-8' },
         body: JSON.stringify(payload),
@@ -303,6 +377,7 @@ export function buildHttpCall(channel: ChannelConfig, message: PushMessage, now:
     }
     case 'dingtalk': {
       let url = need(channel, 'url', 'webhook url')
+      assertNoUserinfo(url)
       const secret = f('secret')
       if (secret !== '') {
         const timestamp = String(now)
@@ -321,6 +396,7 @@ export function buildHttpCall(channel: ChannelConfig, message: PushMessage, now:
     }
     case 'feishu': {
       const url = need(channel, 'url', 'webhook url')
+      assertNoUserinfo(url)
       const secret = f('secret')
       const payload: Record<string, unknown> = channel.markdown
         ? {
@@ -353,9 +429,9 @@ export function buildHttpCall(channel: ChannelConfig, message: PushMessage, now:
     case 'telegram': {
       const botToken = need(channel, 'botToken', 'bot token')
       const chatId = need(channel, 'chatId', 'chat id')
-      const server = base(f('apiBase'), 'https://api.telegram.org')
+      const server = serverUrl(f('apiBase'), 'https://api.telegram.org')
       return {
-        url: server + '/bot' + botToken + '/sendMessage',
+        url: withPath(server, '/bot' + botToken + '/sendMessage'),
         method: 'POST',
         headers: { 'content-type': 'application/json; charset=utf-8' },
         body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
@@ -369,7 +445,7 @@ export function buildHttpCall(channel: ChannelConfig, message: PushMessage, now:
     }
     case 'ntfy': {
       const topic = need(channel, 'topic', 'topic')
-      const server = base(f('server'), 'https://ntfy.sh')
+      const server = serverUrl(f('server'), 'https://ntfy.sh')
       const headers: Record<string, string> = {
         'content-type': 'text/plain; charset=utf-8',
         Priority: ntfyPriority(message.level),
@@ -380,13 +456,13 @@ export function buildHttpCall(channel: ChannelConfig, message: PushMessage, now:
       if (/^[\x20-\x7E]*$/.test(message.title)) headers['Title'] = message.title
       const token = f('token')
       if (token !== '') headers['Authorization'] = 'Bearer ' + token
-      return { url: server + '/' + enc(topic), method: 'POST', headers, body: text, check: statusOk }
+      return { url: withPath(server, '/' + enc(topic)), method: 'POST', headers, body: text, check: statusOk }
     }
     case 'gotify': {
-      const server = base(need(channel, 'server', 'server'), '')
+      const server = serverUrl(need(channel, 'server', 'server'), '')
       const token = need(channel, 'token', 'token')
       return {
-        url: server + '/message?token=' + enc(token),
+        url: withPath(server, '/message', { token }),
         method: 'POST',
         headers: { 'content-type': 'application/json; charset=utf-8' },
         body: JSON.stringify({ title: message.title, message: joinedText(message), priority: gotifyPriority(message.level, f('priority')) }),
@@ -395,6 +471,7 @@ export function buildHttpCall(channel: ChannelConfig, message: PushMessage, now:
     }
     case 'slack': {
       const url = need(channel, 'url', 'webhook url')
+      assertNoUserinfo(url)
       return {
         url,
         method: 'POST',
@@ -405,6 +482,7 @@ export function buildHttpCall(channel: ChannelConfig, message: PushMessage, now:
     }
     case 'discord': {
       const url = need(channel, 'url', 'webhook url')
+      assertNoUserinfo(url)
       return {
         url,
         method: 'POST',
@@ -438,9 +516,9 @@ export function buildHttpCall(channel: ChannelConfig, message: PushMessage, now:
     }
     case 'pushdeer': {
       const pushKey = need(channel, 'pushKey', 'push key')
-      const server = base(f('server'), 'https://api2.pushdeer.com')
+      const server = serverUrl(f('server'), 'https://api2.pushdeer.com')
       return {
-        url: server + '/message/push',
+        url: withPath(server, '/message/push'),
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded; charset=utf-8' },
         body: 'pushkey=' + enc(pushKey) + '&text=' + enc(message.title) + '&desp=' + enc(joinedText(message)) + '&type=text',
@@ -461,9 +539,9 @@ export function buildHttpCall(channel: ChannelConfig, message: PushMessage, now:
     }
     case 'meow': {
       const nickname = need(channel, 'nickname', 'nickname')
-      const server = base(f('server'), 'https://api.chuckfang.com')
+      const server = serverUrl(f('server'), 'https://api.chuckfang.com')
       return {
-        url: server + '/' + enc(nickname),
+        url: withPath(server, '/' + enc(nickname)),
         method: 'POST',
         headers: { 'content-type': 'application/json; charset=utf-8' },
         body: JSON.stringify({ title: message.title, msg: joinedText(message) }),
@@ -482,15 +560,20 @@ export function buildHttpCall(channel: ChannelConfig, message: PushMessage, now:
       }
     }
     case 'onebot': {
-      const server = base(need(channel, 'server', 'server'), '')
+      const server = serverUrl(need(channel, 'server', 'server'), '')
       const messageType = f('messageType') === 'group' ? 'group' : 'private'
       const target = need(channel, 'target', 'target id')
       const numeric = Number(target)
       const idValue = Number.isFinite(numeric) ? numeric : target
-      const payload: Record<string, unknown> = { message_type: messageType, message: text, auto_escape: false }
+      // `auto_escape: true` sends the notification content as literal text: the
+      // body can carry model-generated text that looks like a CQ code
+      // (`[CQ:at,qq=all]`), and `auto_escape: false` would let OneBot parse it
+      // as a real message segment (an unintended mention). A raw-CQ opt-in is
+      // a future feature, not a default.
+      const payload: Record<string, unknown> = { message_type: messageType, message: text, auto_escape: true }
       payload[messageType === 'group' ? 'group_id' : 'user_id'] = idValue
       return {
-        url: server + '/send_msg',
+        url: withPath(server, '/send_msg'),
         method: 'POST',
         headers: { 'content-type': 'application/json; charset=utf-8' },
         body: JSON.stringify(payload),
@@ -498,12 +581,12 @@ export function buildHttpCall(channel: ChannelConfig, message: PushMessage, now:
       }
     }
     case 'matrix': {
-      const server = base(need(channel, 'server', 'server'), '')
+      const server = serverUrl(need(channel, 'server', 'server'), '')
       const roomId = need(channel, 'roomId', 'room id')
       const token = need(channel, 'token', 'access token')
       const txnId = 'dsh' + String(now) + String(Math.floor(Math.random() * 1_000_000))
       return {
-        url: server + '/_matrix/client/v3/rooms/' + enc(roomId) + '/send/m.room.message/' + txnId,
+        url: withPath(server, '/_matrix/client/v3/rooms/' + enc(roomId) + '/send/m.room.message/' + txnId),
         method: 'PUT',
         headers: { 'content-type': 'application/json; charset=utf-8', Authorization: 'Bearer ' + token },
         body: JSON.stringify({ msgtype: 'm.text', body: text }),
@@ -1017,8 +1100,7 @@ export async function sendToChannel(
     })(), timeoutMs, () => controller.abort())
     return { id, type, label, ok: verdict.ok, status: verdict.status, ...(verdict.error === undefined ? {} : { error: verdict.error }) }
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error)
-    return { id, type, label, ok: false, error: reason }
+    return { id, type, label, ok: false, error: safeSendError(error) }
   }
 }
 

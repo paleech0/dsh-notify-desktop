@@ -58,6 +58,12 @@ export interface HttpCall {
 export declare class ChannelBuildError extends Error {
 }
 /**
+ * The message a receipt carries for a failed send, with any credential-bearing
+ * URL redacted. Exported so the redaction itself is testable; the receipt
+ * boundary (where this is applied) is tested through {@link sendToChannel}.
+ */
+export declare function receiptErrorMessage(error: unknown): string;
+/**
  * Build the HTTP request for one channel.
  * @param channel - the configured channel.
  * @param message - the message to deliver.

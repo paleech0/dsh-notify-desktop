@@ -4,6 +4,7 @@ import {
   buildSmtpPlan,
   ChannelBuildError,
   dispatchChannels,
+  receiptErrorMessage,
   sendToChannel,
   testAllChannels,
   type FetchLike,
@@ -133,6 +134,53 @@ describe('channel dispatch — request shapes', () => {
 })
 
 describe('channel dispatch — delivery and business codes', () => {
+  it('redacts userinfo and secret query values from a transport error message', () => {
+    // The exact message Node's fetch throws for a userinfo URL; the redaction
+    // is what keeps the receipt boundary safe for any error that embeds a URL.
+    const message = 'Request cannot be constructed from a URL that includes credentials: https://alice:password@example.invalid/hook?token=SECRET&access_token=abc'
+    const safe = receiptErrorMessage(new TypeError(message))
+    expect(safe).not.toContain('alice')
+    expect(safe).not.toContain('password')
+    expect(safe).not.toContain('SECRET')
+    expect(safe).not.toContain('abc')
+    // The stable parts (what went wrong) stay readable.
+    expect(safe).toContain('credentials')
+  })
+
+  it('leaves a non-sensitive error message unchanged', () => {
+    expect(receiptErrorMessage(new Error('timeout after 15000ms'))).toBe('timeout after 15000ms')
+    expect(receiptErrorMessage('HTTP 500')).toBe('HTTP 500')
+  })
+
+  it('never leaks endpoint credentials through a failed send', async () => {
+    // A URL carrying `user:password@` userinfo is refused at build time; the
+    // receipt must report the failure without exposing the username, the
+    // password, or a query token. The send is still a failure (not silently ok).
+    const r = await sendToChannel(
+      ch('webhook', { url: 'https://alice:password@example.invalid/hook?token=SECRET' }),
+      message,
+      { fetchImpl: stubFetch(500, 'boom') },
+    )
+    expect(r.ok).toBe(false)
+    expect(r.error).toBeDefined()
+    expect(r.error).not.toContain('alice')
+    expect(r.error).not.toContain('password')
+    expect(r.error).not.toContain('SECRET')
+    expect(r.error).not.toContain('example.invalid')
+  })
+
+  it('reports an ordinary fetch failure without a raw transport exception', async () => {
+    // A plain network failure (no credentials) is still a failure, and the
+    // message stays stable and non-sensitive.
+    const r = await sendToChannel(
+      ch('webhook', { url: 'https://hooks.example.invalid/x' }),
+      message,
+      { fetchImpl: () => { throw new TypeError('fetch failed') } },
+    )
+    expect(r.ok).toBe(false)
+    expect(r.error).toBe('fetch failed')
+  })
+
   it('treats wecom errcode 0 as success and non-zero as failure', async () => {
     const ok = await sendToChannel(ch('wecom', { key: 'k' }), message, { fetchImpl: stubFetch(200, '{"errcode":0}') })
     expect(ok.ok).toBe(true)
@@ -210,6 +258,59 @@ describe('channel dispatch — additional channels', () => {
     const grp = JSON.parse(buildHttpCall(ch('onebot', { server: 'http://x', messageType: 'group', target: '9' }), message, 0).body as string)
     expect(grp.message_type).toBe('group')
     expect(grp.group_id).toBe(9)
+  })
+
+  it('appends the onebot path after a query-based token instead of inside it', () => {
+    // A custom OneBot server guards its API with `?access_token=…`; string
+    // concatenation would produce `…?access_token=abc/send_msg`, making the
+    // path part of the token value. The path must be a path and the token a
+    // query parameter.
+    const call = buildHttpCall(ch('onebot', { server: 'http://127.0.0.1:5700?access_token=abc', target: '123' }), message, 0)
+    expect(call.url).toBe('http://127.0.0.1:5700/send_msg?access_token=abc')
+  })
+
+  it('preserves a base path prefix and query through endpoint construction', () => {
+    // A base carrying an existing path prefix keeps it; existing query params
+    // survive untouched.
+    const onebot = buildHttpCall(ch('onebot', { server: 'http://host/api?access_token=abc', target: '1' }), message, 0)
+    expect(onebot.url).toBe('http://host/api/send_msg?access_token=abc')
+    // Gotify's `/message` path keeps a query token the same way.
+    const gotify = buildHttpCall(ch('gotify', { server: 'https://gotify.x', token: 'tk' }), message, 0)
+    expect(gotify.url).toBe('https://gotify.x/message?token=tk')
+  })
+
+  it('handles trailing-slash bases and existing paths without doubling slashes', () => {
+    // Bark's default server is used verbatim; a trailing slash must not produce
+    // a double slash, and the device key stays a path segment.
+    expect(buildHttpCall(ch('bark', { deviceKey: 'KEY', server: 'https://bark.local/' }), message, 0).url).toBe('https://bark.local/KEY')
+    expect(buildHttpCall(ch('bark', { deviceKey: 'KEY' }), message, 0).url).toBe('https://api.day.app/KEY')
+    expect(buildHttpCall(ch('ntfy', { topic: 'topic' }), message, 0).url).toBe('https://ntfy.sh/topic')
+  })
+
+  it('sends onebot notification content as literal text (auto_escape true)', () => {
+    // The body may carry model-generated text that looks like a CQ code. With
+    // `auto_escape: false` OneBot would parse `[CQ:at,qq=all]` as a real mention.
+    const cqText = 'Reminder [CQ:at,qq=all] done'
+    const cqMessage = { ...message, body: cqText }
+    const call = buildHttpCall(ch('onebot', { server: 'http://127.0.0.1:5700', target: '123' }), cqMessage, 0)
+    const payload = JSON.parse(call.body as string)
+    expect(payload.auto_escape).toBe(true)
+    // The CQ-looking text is retained verbatim as literal message content.
+    expect(payload.message).toContain('[CQ:at,qq=all]')
+    // Ordinary text is unchanged (title newline body).
+    const normal = JSON.parse(buildHttpCall(ch('onebot', { server: 'http://127.0.0.1:5700', target: '123' }), message, 0).body as string)
+    expect(normal.message).toBe('T\nB')
+    expect(normal.auto_escape).toBe(true)
+  })
+
+  it('refuses an endpoint URL that embeds userinfo credentials', () => {
+    // Node's fetch cannot use `user:password@` userinfo; the config must be
+    // refused at build time with a clear, non-sensitive message, not silently
+    // carried to a request that would reject it.
+    expect(() => buildHttpCall(ch('onebot', { server: 'http://alice:password@127.0.0.1:5700', target: '1' }), message, 0)).toThrow(ChannelBuildError)
+    expect(() => buildHttpCall(ch('webhook', { url: 'https://alice:password@example.invalid/hook?token=SECRET' }), message, 0))
+      .toThrow(/userinfo/)
+    expect(() => buildHttpCall(ch('gotify', { server: 'https://u:p@gotify.x', token: 'tk' }), message, 0)).toThrow(ChannelBuildError)
   })
 
   it('builds matrix with a bearer token and room path', () => {

@@ -860,7 +860,13 @@ export function apply(ctx: ClientContext): void {
           notifyAsk({
             sessionId,
             requestId: key,
-            kind: item.kind === 'plan-review' ? 'plan-review' : 'question',
+            // Preserve the host's classification: `approval` and `plan-review`
+            // are their own `PendingKind`s and select their own preference /
+            // scenario / template / sound. Downgrading `approval` to `question`
+            // here made an approval follow the ordinary-question rule — wrong
+            // scenario, wrong template, and silently suppressed when
+            // `notifyQuestion` was off but `notifyApproval` was on.
+            kind: item.kind === 'approval' || item.kind === 'plan-review' ? item.kind : 'question',
             summary: typeof item.summary === 'string' ? item.summary : '',
             firstSeenAt: typeof item.at === 'number' ? item.at : Date.now(),
             source: 'host queue',
