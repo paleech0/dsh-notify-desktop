@@ -45,7 +45,9 @@ clicking it brings the DSH window back to the front.
   once (three-second de-duplication).
 - **Three subagent gears** — how a background subagent session notifies: never notify / silent on finish but
   notify while waiting (default) / notify like the main session. The default keeps one delegation from
-  storming, while a child that really stops for an approval or a question still reaches you.
+  storming, while a child that really stops for an approval or a question still reaches you. The gear mutes
+  each subagent's **own** signals — it is not a task-tree aggregation, so a root that finishes while its
+  children are still running is not held back for them.
 - **A sound and a text per situation** — nine situations (five turn ends, three waits, one reminder),
   each with its own sound and its own popup text; each situation can store up to three custom texts, and
   every row has a Preview button that shows and plays exactly what it will do.
@@ -108,7 +110,7 @@ What "Send a test notification" raises:
 | Group | Switches |
 |---|---|
 | A session ends | Completed / Error / Aborted / Blocked / Token limit reached (each row carries an example) |
-| Silence completed Mnemon idle reviews | On by default. Skips the popup and sound when an automatic Mnemon `spawn` review succeeds. The review and writeback still run, and your existing settings apply to failures, requests for input, and conversations you run yourself. |
+| Silence completed Mnemon idle reviews | On by default. Skips the popup, sound **and external push** when an automatic Mnemon `spawn` review succeeds — the desktop toast and the push channels decide from the same signal, so neither can fire while the other is silent. The review and writeback still run, and your existing settings apply to failures, requests for input, and conversations you run yourself. |
 | Subagent sessions | Three gears: never notify / silent on finish but notify while waiting (default) / notify like the main session |
 | Waiting on you | Waiting for approval / an answer / a plan review (each row carries an example) |
 

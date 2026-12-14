@@ -304,4 +304,43 @@ describe('policy combination', () => {
     expect(decideNotification(input(base))).not.toBeNull()
     expect(decideNotification(input({ ...base, channel: 'push' }))).toBeNull()
   })
+
+  it('applies the Mnemon idle-review rule to BOTH channels from the same trigger', () => {
+    // The push channel must read the same mnemonIdleReview field the desktop one
+    // does: a shared trigger means the two can never disagree on a Mnemon
+    // review, whatever their independent foreground / viewed toggles say.
+    const mnemon = { kind: 'turn', reason: 'completed', mnemonIdleReview: true } as const
+    // Silence on: both channels suppress.
+    expect(decideNotification(input({ trigger: mnemon }))).toBeNull()
+    expect(decideNotification(input({ trigger: mnemon, channel: 'push' }))).toBeNull()
+    // Silence off: both channels decide normally.
+    expect(decideNotification(input({ trigger: mnemon, settings: settings({ silenceMnemonIdleReview: false }) }))).not.toBeNull()
+    expect(decideNotification(input({
+      trigger: mnemon,
+      settings: settings({ silenceMnemonIdleReview: false }),
+      channel: 'push',
+    }))).not.toBeNull()
+    // A non-Mnemon completed turn is never caught by the rule.
+    const ordinary = { kind: 'turn', reason: 'completed', mnemonIdleReview: false } as const
+    expect(decideNotification(input({ trigger: ordinary }))).not.toBeNull()
+    expect(decideNotification(input({ trigger: ordinary, channel: 'push' }))).not.toBeNull()
+    // A non-completed reason is not affected by the Mnemon rule at all.
+    const errorTurn = { kind: 'turn', reason: 'error', mnemonIdleReview: true } as const
+    expect(decideNotification(input({ trigger: errorTurn }))).not.toBeNull()
+    expect(decideNotification(input({ trigger: errorTurn, channel: 'push' }))).not.toBeNull()
+  })
+
+  it('keeps the channels independent under a shared Mnemon trigger (push-only survives)', () => {
+    // Desktop foreground-gated off for push, on for desktop; a Mnemon review
+    // with silence off must still let the push through while the desktop is
+    // foreground-gated — the shared trigger must not flatten the toggle pair.
+    const mnemon = { kind: 'turn', reason: 'completed', mnemonIdleReview: true } as const
+    const base = {
+      focused: true,
+      activeSessionId: 's1',
+      settings: settings({ silenceMnemonIdleReview: false, pushNotifyForeground: false }),
+    } as const
+    expect(decideNotification(input({ ...base, trigger: mnemon }))).toBeNull()
+    expect(decideNotification(input({ ...base, trigger: mnemon, channel: 'push' }))).not.toBeNull()
+  })
 })

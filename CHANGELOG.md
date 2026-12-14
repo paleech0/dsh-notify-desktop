@@ -47,6 +47,16 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
   diagnostics ring labels a suppressed child turn `-> suppressed (subagent quiet|silent)` and a
   dropped child wait `-> suppressed (subagent silent)`.
 
+### Fixed
+
+- **"Silence completed Mnemon idle reviews" now also silences the external push.** The desktop toast
+  and the push channels decided from two different triggers, so a successful automatic Mnemon review
+  could be silenced on desktop while the phone push still went out. Both channels now decide from the
+  same trigger, so the Mnemon rule (and every other turn-level rule) can never disagree between them;
+  the two channels still read their own foreground / viewed toggle pair. A scheduler integration
+  test walks the real `apply()` → subscription → `tick()` path and asserts the push stays silent
+  too, with a revert check proving the test catches the old divergence.
+
 ## [0.3.0] - 2026-12-13
 
 ### Changed

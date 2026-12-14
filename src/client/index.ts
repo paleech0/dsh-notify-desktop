@@ -639,11 +639,21 @@ export function apply(ctx: ClientContext): void {
       if (advanced.fresh && projection !== undefined && turnIsFresh) {
         const reason = asReason(projection.reason)
         const dedupeKey = id + ':turn:' + String(projection.turn)
+        // Both channels decide from the SAME trigger, so the Mnemon idle-review
+        // rule (and every other turn-level rule) cannot disagree between the
+        // desktop toast and the external push. Building one trigger here is what
+        // keeps the two consistent; the channels still read their own foreground
+        // / viewed toggle pair inside the decision.
+        const trigger = {
+          kind: 'turn' as const,
+          reason: reason as NonNullable<typeof reason>,
+          mnemonIdleReview: projection.mnemonIdleReview === true,
+        }
         const decision = reason === undefined
           ? null
           : decideNotification({
             settings,
-            trigger: { kind: 'turn', reason, mnemonIdleReview: projection.mnemonIdleReview === true },
+            trigger,
             sessionId: id,
             ...(sessionOrigin === undefined ? {} : { sessionOrigin }),
             ...(activeSessionId === undefined ? {} : { activeSessionId }),
@@ -652,12 +662,13 @@ export function apply(ctx: ClientContext): void {
             now,
             recent,
           })
-        // Push decides independently (its own foreground / viewed toggle pair).
+        // Push decides independently (its own foreground / viewed toggle pair),
+        // but from the same trigger object — never a second, thinner copy.
         const pushDecision = reason === undefined
           ? null
           : decideNotification({
             settings,
-            trigger: { kind: 'turn', reason },
+            trigger,
             sessionId: id,
             ...(sessionOrigin === undefined ? {} : { sessionOrigin }),
             ...(activeSessionId === undefined ? {} : { activeSessionId }),
