@@ -8,6 +8,37 @@ function ev(type: string, data: unknown, seq = 1, time = 1000): SessionEvent {
 }
 
 describe('projection fold', () => {
+  it('keeps a timed question answerable across a pending result or a repaired call', () => {
+    const empty = initialState(0)
+    const timed = applyNotifyEvent(empty, ev('request/header', { header: { tools: [
+      { name: 'ask_user_question', parameters: { properties: { timeout: {} } } },
+    ] } }, 0))
+    expect(timed.view).toBe(empty.view)
+    const call = ev('tool/call', {
+      name: 'ask_user_question', callId: 'q1', arguments: JSON.stringify({ questions: [{ question: 'Continue?' }] }),
+    })
+    const start = applyNotifyEvent(timed, call)
+    const repaired = { message: { toolCallId: 'q1', isError: true }, error: { code: 'TOOL_OUTCOME_UNKNOWN' } }
+    for (const data of [
+      { message: { toolCallId: 'q1', content: [{ type: 'text', text: '{"pending":true,"callId":"q1"}' }] } },
+      repaired,
+    ]) {
+      const waiting = applyNotifyEvent(start, ev('tool/result', data, 2))
+      expect(waiting.view.pending).toEqual([{ kind: 'question', requestId: 'q1', summary: 'Continue?' }])
+      const reply = ev('user/message', { source: { kind: 'user-question-reply', callId: 'q1' } }, 3)
+      expect(applyNotifyEvent(waiting, reply).view.pending).toEqual([])
+    }
+    const aborted = ev('tool/result', { message: { toolCallId: 'q1', isError: true }, error: { code: 'ASK_CANCELLED' } }, 2)
+    expect(applyNotifyEvent(start, aborted).view.pending).toEqual([])
+    const legacy = applyNotifyEvent(timed, ev('request/header', { header: {} }))
+    expect(applyNotifyEvent(applyNotifyEvent(legacy, call), ev('tool/result', repaired)).view.pending).toEqual([])
+  })
+
+  it('honors an explicit approval intent in a projected question', () => {
+    expect(questionOf({ questions: [{ question: 'Allow?', intent: { kind: 'approval' } }] }))
+      .toEqual({ kind: 'approval', summary: 'Allow?' })
+  })
+
   it('folds a whole turn into turn/reason/body', () => {
     let state = initialState(0)
     state = applyNotifyEvent(state, ev('turn/start', { turn: 3 }, 1, 100))
@@ -41,6 +72,10 @@ describe('projection fold', () => {
     const completed = run(id, 0, [start, prompt, end])
     expect(completed.view).toMatchObject({ turn: 1, reason: 'completed', mnemonIdleReview: true })
     expect(unit.wire.viewSchema.parse(completed.view)).toEqual(completed.view)
+    const reply = ev('assistant/message', { turn: 1, message: { content: [{ type: 'text', text: 'Done.' }] } }, 8)
+    const withReply = run(id, 0, [start, prompt, reply, end])
+    expect(withReply.view).toMatchObject({ body: 'Done.', mnemonIdleReview: true })
+    expect(unit.stateSchema.parse(withReply)).toEqual(withReply)
     expect(run(id, 0, [start, prompt, followup, end]).view.mnemonIdleReview).toBeUndefined()
     expect(run(id, 0, [start, followup, end]).view.mnemonIdleReview).toBeUndefined()
     expect(run(id, 0, [start, prompt, ev('turn/end', { turn: 1, reason: { kind: 'error' } }, 9)]).view.mnemonIdleReview).toBeUndefined()
@@ -143,10 +178,10 @@ describe('projection fold', () => {
     expect(questionOf(JSON.stringify({ questions: [{ id: 'a', question: 'q' }] }))).toEqual({ kind: 'question', summary: 'q' })
   })
 
-  it('exposes the registry definition shape the 0.2.0 seam expects', () => {
+  it('invalidates pre-timed checkpoints without changing the wire shape', () => {
     const unit = notifyProjection()
     expect(unit.key).toBe('notify')
-    expect(unit.stateVersion).toBe(1)
+    expect(unit.stateVersion).toBe(2)
     expect(typeof unit.stateSchema).toBe('object')
     expect(unit.wire?.viewSchema).toBeDefined()
     const state = unit.init({} as never, 0 as never)

@@ -64,6 +64,7 @@ function collapse(text: string, limit: number): string {
  * @returns the title; a template that renders empty falls back to the status.
  */
 export function renderTitle(template: string, parts: TemplateParts): string {
+  if ((template === '' || template === DEFAULT_TITLE_TEMPLATE) && parts.workspace.trim() === '') return parts.status
   const filled = fill(template === '' ? DEFAULT_TITLE_TEMPLATE : template, parts).trim()
   return filled === '' ? parts.status : filled
 }

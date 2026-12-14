@@ -2,13 +2,24 @@ import { describe, expect, it } from 'vitest'
 import { questionRecordOf, trimQuestions, type QuestionRecord } from '../src/questions.ts'
 
 describe('host question records', () => {
+  it('recognizes a permission prompt in a DSH 0.3 agent session as an approval', () => {
+    const record = questionRecordOf({
+      questions: [{
+        id: 'cua-system-input', question: 'Allow input?',
+        intent: { kind: 'approval', approve: 'Allow', reject: 'Deny' },
+      }],
+      agent: { session: { id: 'session-1' } },
+    }, 1, 1000)
+    expect(record).toMatchObject({ kind: 'approval', sessionId: 'session-1', summary: 'Allow input?' })
+  })
+
   it('describes a plan review with its agent session', () => {
     expect(questionRecordOf({
       questions: [{ id: 'plan-review', header: 'Plan review', question: 'Approve this plan?' , intent: { kind: 'plan-review' } }],
       agent: { session: 'session-1' },
     }, 7, 1000)).toEqual({
       seq: 7,
-      key: 'q:plan-review',
+      key: 'q:7:plan-review',
       sessionId: 'session-1',
       kind: 'plan-review',
       summary: 'Plan review',

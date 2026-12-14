@@ -29,6 +29,8 @@ export interface NotifyState {
     /** Events at or below this seq are fork-inherited and skipped. */
     readonly inheritedEventCount: number;
     readonly mnemonReviewSession?: boolean | undefined;
+    /** Whether the active request allows answers after the question tool returns. */
+    readonly timedQuestions: boolean;
     /** The open turn's accumulated reply text; null outside a turn. */
     readonly open: {
         readonly turn: number;

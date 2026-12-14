@@ -222,10 +222,11 @@ Two halves, and no harness code is modified.
   warranted, composes the situation's sound and text, and sends it: a host PowerShell toast while the
   window is unfocused, the renderer's own notification as the fallback.
 
-Questions arrive from two places on purpose, and neither can be dropped. Questions asked as tool calls
-reach the projection; service-level asks such as the plan review never enter the session log, so the host
-observes the `user-questions/request` waterfall with `{ global: true }` and hands them to the client over
-a bounded queue. A cross-source key keeps the two copies from double-toasting.
+Tool questions reach the session projection. The host also observes `user-questions/request` for
+service requests such as plan reviews and permissions. Requests marked `approval` use the approval
+settings. The client matches the same session and tool call across both sources and notifies once.
+If DSH still accepts a reply after the tool returns, the original reminder timer continues until
+the user answers, cancels, or the request expires.
 
 | Route | Purpose |
 |---|---|

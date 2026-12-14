@@ -38,6 +38,9 @@ describe('toast text templates', () => {
   })
 
   it('falls back to the status when a title template renders empty', () => {
+    expect(renderTitle('', { ...parts, workspace: '' })).toBe('任务完成')
+    expect(renderTitle('{工作区} · {状态}', { ...parts, workspace: ' ' })).toBe('任务完成')
+    expect(renderTitle('Project · {状态}', { ...parts, workspace: '' })).toBe('Project · 任务完成')
     expect(renderTitle('{工作区}', { ...parts, workspace: '' })).toBe('任务完成')
   })
 

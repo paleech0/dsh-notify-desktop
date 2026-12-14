@@ -13,7 +13,7 @@ import type { PendingKind } from './types.ts'
 export interface QuestionRecord {
   /** Monotonic sequence, so a poller can tell new records from old ones. */
   readonly seq: number
-  /** Identity for dedupe: the tool call id when there is one, else the question id. */
+  /** Tool call id, or a host request id for repeatable service questions. */
   readonly key: string
   /** The session the question belongs to ('' when the ask named no agent). */
   readonly sessionId: string
@@ -39,12 +39,21 @@ interface RequestedQuestion {
 interface ForwardedAsk {
   readonly questions?: unknown
   readonly wait?: { readonly callId?: unknown } | undefined
-  readonly agent?: { readonly session?: unknown } | undefined
+  readonly agent?: {
+    readonly session?: string | { readonly id?: unknown }
+    readonly sessionId?: unknown
+    readonly id?: unknown
+  }
 }
 
 /** One string field, or an empty string. */
 function text(value: unknown): string {
   return typeof value === 'string' ? value : ''
+}
+
+/** DSH can send a permission decision through the question service. */
+export function questionKind(intent: unknown): PendingKind {
+  return intent === 'approval' || intent === 'plan-review' ? intent : 'question'
 }
 
 /**
@@ -60,12 +69,16 @@ export function questionRecordOf(input: unknown, seq: number, at: number): Quest
   if (!Array.isArray(list) || list.length === 0) return undefined
   const first = list[0] as RequestedQuestion | null
   if (first === null || typeof first !== 'object') return undefined
-  const kind: PendingKind = first.intent?.kind === 'plan-review' ? 'plan-review' : 'question'
+  const kind = questionKind(first.intent?.kind)
   const summary = text(first.header) || text(first.question) || text(first.id)
   const callId = text(ask?.wait?.callId)
-  const key = callId !== '' ? callId : 'q:' + (text(first.id) || summary)
-  const agent = ask?.agent as { session?: unknown; sessionId?: unknown; id?: unknown } | undefined
-  const sessionId = text(agent?.session) || text(agent?.sessionId) || text(agent?.id)
+  // Services reuse ids such as "plan-review" across unrelated asks. An older
+  // closed record from the same queue must not cancel a newer request.
+  const key = callId !== '' ? callId : 'q:' + seq + ':' + (text(first.id) || summary)
+  const agent = ask?.agent
+  const session = agent?.session
+  const sessionId = (typeof session === 'string' ? session : text(session?.id))
+    || text(agent?.sessionId) || text(agent?.id)
   return { seq, key, sessionId, kind, summary, at, open: true }
 }
 

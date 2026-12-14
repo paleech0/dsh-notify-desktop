@@ -16,6 +16,7 @@ import type { SessionEvent } from '@deepseek-ai/dsh-session'
 // into SessionEventMap — 0.2.0-rc.2 declares them in this package, not in
 // dsh-session itself.
 import type {} from '@deepseek-ai/dsh-user-approval'
+import { questionKind } from './questions.ts'
 import type { NotifyProjectionValue, PendingInteraction, PendingKind } from './types.ts'
 
 /** Character budget for the projected reply text. */
@@ -42,6 +43,8 @@ export interface NotifyState {
   /** Events at or below this seq are fork-inherited and skipped. */
   readonly inheritedEventCount: number
   readonly mnemonReviewSession?: boolean | undefined
+  /** Whether the active request allows answers after the question tool returns. */
+  readonly timedQuestions: boolean
   /** The open turn's accumulated reply text; null outside a turn. */
   readonly open: { readonly turn: number; readonly text: string; readonly reviewInput?: 'automatic' | 'other' | undefined } | null
   /** The last finished turn; null before the first one. */
@@ -95,7 +98,7 @@ function withView(
 export function initialState(inheritedEventCount: number, sessionId?: string): NotifyState {
   const mnemonReviewSession = inheritedEventCount === 0 && sessionId !== undefined && MNEMON_IDLE_REVIEW_SESSION.test(sessionId)
   return withView({
-    inheritedEventCount, open: null, last: null, pending: [], updatedAt: 0,
+    inheritedEventCount, timedQuestions: false, open: null, last: null, pending: [], updatedAt: 0,
     ...(mnemonReviewSession ? { mnemonReviewSession: true } : {}),
   })
 }
@@ -188,7 +191,19 @@ export function questionOf(args: unknown): { kind: PendingKind; summary: string 
   if (first === undefined) return { kind: 'question', summary: '' }
   const intentKind = str(obj(first, 'intent'), 'kind')
   const summary = str(first, 'header') ?? str(first, 'question') ?? str(first, 'id') ?? ''
-  return { kind: intentKind === 'plan-review' ? 'plan-review' : 'question', summary }
+  return { kind: questionKind(intentKind), summary }
+}
+
+/** A timed tool can return control to the agent while the user can still reply. */
+function isPendingResult(content: unknown): boolean {
+  if (!Array.isArray(content)) return false
+  const text = str(content.find(block => str(block, 'type') === 'text'), 'text')
+  if (text === undefined) return false
+  try {
+    return (JSON.parse(text) as EventData | null)?.['pending'] === true
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -239,6 +254,16 @@ export function applyNotifyEvent(
   if (typeof event.seq === 'number' && event.seq < state.inheritedEventCount) return state
   const data = event.data as EventData
   switch (event.type) {
+    case 'request/header': {
+      // DSH only restores interrupted questions for the timed tool schema.
+      const tools = obj(data, 'header')?.['tools']
+      const timedQuestions = Array.isArray(tools) && tools.some(tool => {
+        if (str(tool, 'name') !== 'ask_user_question') return false
+        const properties = obj(obj(tool, 'parameters'), 'properties')
+        return properties !== undefined && 'timeout' in properties
+      })
+      return timedQuestions === state.timedQuestions ? state : { ...state, timedQuestions }
+    }
     case 'turn/start': {
       const turn = Number(data['turn'])
       return withView({ ...state, open: { turn, text: '' }, updatedAt: event.time ?? state.updatedAt })
@@ -250,7 +275,7 @@ export function applyNotifyEvent(
       if (appended === '') return state
       return withView({
         ...state,
-        open: { turn: open.turn, text: boundText(open.text + appended, maxChars) },
+        open: { ...open, text: boundText(open.text + appended, maxChars) },
         updatedAt: event.time ?? state.updatedAt,
       })
     }
@@ -332,10 +357,13 @@ export function applyNotifyEvent(
       return withView({ ...state, pending: next, updatedAt: event.time ?? state.updatedAt })
     }
     case 'tool/result': {
-      const callId = str(data['message'], 'toolCallId')
+      const message = obj(data, 'message')
+      const callId = str(message, 'toolCallId')
       if (callId === undefined) return state
       const next = withoutPending(state.pending, callId)
       if (next === state.pending) return state
+      if (isPendingResult(message?.['content'])) return state
+      if (state.timedQuestions && str(data['error'], 'code') === 'TOOL_OUTCOME_UNKNOWN') return state
       return withView({ ...state, pending: next, updatedAt: event.time ?? state.updatedAt })
     }
     case 'user/message': {
@@ -381,6 +409,7 @@ const viewSchema = z.object({
 /** The persisted fold state; the registry validates checkpoint rows with it. */
 const stateSchema = z.object({
   inheritedEventCount: z.number().int().nonnegative(),
+  timedQuestions: z.boolean(),
   mnemonReviewSession: z.boolean().optional(),
   open: z.object({ turn: z.number(), text: z.string(), reviewInput: z.enum(['automatic', 'other']).optional() }).strict().nullable(),
   last: z.object({ turn: z.number(), reason: z.string(), body: z.string(), mnemonIdleReview: z.boolean().optional() }).strict().nullable(),
@@ -417,7 +446,7 @@ export function notifyProjection(
   return {
     key: NOTIFY_KEY,
     stateSchema,
-    stateVersion: 1,
+    stateVersion: 2,
     init: (header, inheritedEventCount) => initialState(inheritedEventCount, header.id),
     apply: (state, event) => applyNotifyEvent(state, event, maxChars),
     wire: {
