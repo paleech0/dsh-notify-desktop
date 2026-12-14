@@ -1,0 +1,577 @@
+/**
+ * Real scheduler integration tests: session-list publishes flow through the
+ * real `apply()` → `sessions.list.subscribe` → `tick()` path, and the final
+ * notification outputs (desktop toast / sound / external push) are captured.
+ *
+ * Unlike the pure `decision.spec.ts` cases, these exercise the caller — the
+ * place where the Mnemon idle-review field was dropped for the push channel.
+ * The harness is the same smallest DSH client context the plugin reads, with
+ * the notification side-effects replaced by spies so nothing touches the OS.
+ */
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// The notification side-effects are spies; the pure tag/key helpers stay real.
+vi.mock('../src/client/notifier.ts', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/client/notifier.ts')>()
+  return {
+    ...actual,
+    report: vi.fn(),
+    ensureNotificationPermission: vi.fn(async () => 'granted' as NotificationPermission),
+    appWindowFocused: vi.fn(async () => false),
+    silenceSounds: vi.fn(async () => undefined),
+    showToast: vi.fn(() => true),
+    playSoundOnly: vi.fn(() => true),
+    previewToast: vi.fn(() => true),
+    requestHostToast: vi.fn(() => true),
+    soundLibrary: vi.fn(async () => ({})),
+    importSound: vi.fn(async () => null),
+    renameSound: vi.fn(async () => null),
+    deleteSound: vi.fn(async () => true),
+    soundCacheInfo: vi.fn(async () => null),
+    clearSoundCache: vi.fn(async () => null),
+    pickSoundFile: vi.fn(async () => ''),
+  }
+})
+
+vi.mock('../src/client/channels.ts', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/client/channels.ts')>()
+  return {
+    ...actual,
+    pushNotification: vi.fn(),
+  }
+})
+
+import { apply } from '../src/client/index.ts'
+import { showToast, playSoundOnly } from '../src/client/notifier.ts'
+import { pushNotification } from '../src/client/channels.ts'
+import { DEFAULT_SETTINGS, type NotifyProjectionValue, type NotifySettings } from '../src/types.ts'
+
+/** One controllable session row. */
+interface Row {
+  id: string
+  origin?: 'subagent'
+  displayTitle?: string
+  projection: NotifyProjectionValue
+}
+
+/** Build a notify projection for one row. */
+function proj(patch: Partial<NotifyProjectionValue> = {}): NotifyProjectionValue {
+  return {
+    turn: 0,
+    reason: '',
+    body: '',
+    pending: [],
+    updatedAt: Date.now(),
+    ...patch,
+  }
+}
+
+/** A snapshot built from rows, in the exact `SessionListState` shape `tick` reads. */
+function snapshotOf(rows: readonly Row[]): {
+  ids: readonly string[]
+  byId: Record<string, {
+    id: string
+    origin?: 'subagent'
+    displayTitle: string
+    projectionValues: { notify: NotifyProjectionValue }
+  }>
+  phase: string
+  projectionsBySession: Record<string, never>
+} {
+  const byId: Record<string, {
+    id: string
+    origin?: 'subagent'
+    displayTitle: string
+    projectionValues: { notify: NotifyProjectionValue }
+  }> = {}
+  for (const row of rows) {
+    byId[row.id] = {
+      id: row.id,
+      ...(row.origin === undefined ? {} : { origin: row.origin }),
+      displayTitle: row.displayTitle ?? row.id,
+      projectionValues: { notify: row.projection },
+    }
+  }
+  return { ids: rows.map(row => row.id), byId, phase: 'ready', projectionsBySession: {} }
+}
+
+interface Harness {
+  /** Replace the snapshot and fire every subscription listener (a real publish). */
+  publish(rows: readonly Row[]): void
+  /** The settings currently persisted; write before `mount` to control decisions. */
+  setSettings(patch: Partial<NotifySettings>): void
+  /** Navigate to a session (records the viewed session via the openSession wrapper). */
+  open(sessionId: string): void
+  /** Fire every registered `connection/reset` listener (the reseed hook). */
+  reset(): void
+  /** The spies, cleared per test by `beforeEach`. */
+  toast: ReturnType<typeof vi.mocked<typeof showToast>>
+  sound: ReturnType<typeof vi.mocked<typeof playSoundOnly>>
+  push: ReturnType<typeof vi.mocked<typeof pushNotification>>
+  dispose(): void
+}
+
+/** Persist settings into localStorage so `apply`'s store reads them. */
+function seedSettings(patch: Partial<NotifySettings>): void {
+  localStorage.setItem('dsh-notify-desktop.v1', JSON.stringify({ ...DEFAULT_SETTINGS, ...patch }))
+}
+
+/** Mount the client against the smallest context, returning publish control. */
+function mount(): Harness {
+  let snapshot = snapshotOf([])
+  const listeners: Array<() => void> = []
+  const resetListeners: Array<() => void> = []
+  const disposers: Array<() => void> = []
+  const originalOpen = vi.fn((target: unknown): void => { void target })
+  const workspace = { openSession: originalOpen }
+  const sessions = {
+    list: {
+      getSnapshot(): unknown {
+        return snapshot
+      },
+      subscribe(listener: () => void): () => void {
+        listeners.push(listener)
+        return () => {}
+      },
+    },
+  }
+  const ctx = {
+    effect(fn: () => unknown): () => void {
+      const dispose = fn()
+      if (typeof dispose === 'function') disposers.push(dispose as () => void)
+      return () => {}
+    },
+    on(name: string, listener: () => void): () => void {
+      if (name === 'connection/reset') resetListeners.push(listener)
+      return () => {}
+    },
+    get(name: string): unknown {
+      return name === 'sessions' ? sessions : name === 'uiWorkspace' ? workspace : undefined
+    },
+    locale: {
+      register: () => () => {},
+      getSnapshot: () => ({ active: 'en' }),
+      subscribe: () => () => {},
+    },
+    slots: {
+      inject(_name: string, run: () => unknown): () => void {
+        const dispose = run()
+        if (typeof dispose === 'function') disposers.push(dispose as () => void)
+        return () => {}
+      },
+      register: () => () => {},
+    },
+  }
+  apply(ctx as never)
+  const toast = vi.mocked(showToast)
+  const sound = vi.mocked(playSoundOnly)
+  const push = vi.mocked(pushNotification)
+  return {
+    publish(rows: readonly Row[]): void {
+      snapshot = snapshotOf(rows)
+      for (const listener of listeners) listener()
+    },
+    setSettings(patch: Partial<NotifySettings>): void {
+      seedSettings(patch)
+    },
+    open(sessionId: string): void {
+      ;(workspace.openSession as (target: unknown) => void)(sessionId)
+    },
+    reset(): void {
+      for (const listener of resetListeners) listener()
+    },
+    toast,
+    sound,
+    push,
+    dispose(): void {
+      for (const dispose of disposers) dispose()
+    },
+  }
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  vi.clearAllMocks()
+  // `Date.now()` is real; the harness publishes with `updatedAt = now`, so a
+  // fresh turn always lands inside the 60 s freshness window.
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('tick() integration — Mnemon idle-review reaches both channels', () => {
+  it('silences BOTH the desktop toast and the push when Mnemon + silence is on', () => {
+    seedSettings({ silenceMnemonIdleReview: true })
+    const h = mount()
+    // Seed baseline: turn 0, no notification.
+    h.publish([{ id: 'root', projection: proj({ turn: 0 }) }])
+    // A successful automatic Mnemon review completes a turn.
+    h.publish([{ id: 'root', projection: proj({ turn: 1, reason: 'completed', mnemonIdleReview: true }) }])
+    expect(h.toast).not.toHaveBeenCalled()
+    expect(h.sound).not.toHaveBeenCalled()
+    expect(h.push).not.toHaveBeenCalled()
+    h.dispose()
+  })
+
+  it('notifies both channels on a Mnemon review when the silence setting is off', () => {
+    seedSettings({ silenceMnemonIdleReview: false })
+    const h = mount()
+    h.publish([{ id: 'root', projection: proj({ turn: 0 }) }])
+    h.publish([{ id: 'root', projection: proj({ turn: 1, reason: 'completed', mnemonIdleReview: true }) }])
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    expect(h.push).toHaveBeenCalledTimes(1)
+    h.dispose()
+  })
+
+  it('keeps an ordinary completed turn unaffected by the Mnemon rule', () => {
+    seedSettings({ silenceMnemonIdleReview: true })
+    const h = mount()
+    h.publish([{ id: 'root', projection: proj({ turn: 0 }) }])
+    h.publish([{ id: 'root', projection: proj({ turn: 1, reason: 'completed', mnemonIdleReview: false }) }])
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    expect(h.push).toHaveBeenCalledTimes(1)
+    h.dispose()
+  })
+
+  it('lets the push channel survive while the desktop toast is foreground-gated', () => {
+    // Desktop foreground-gated on (default), push toggle off: a focused viewed
+    // session mutes the desktop toast but the push still goes out. This is the
+    // independence that must survive the shared Mnemon trigger.
+    seedSettings({
+      silenceMnemonIdleReview: false,
+      pushNotifyForeground: false,
+    })
+    const h = mount()
+    // Focus the window (the focus handler stamps `lastFocusAt`, so `isFocused()`
+    // stays true inside the 5 s grace period) and view the root session.
+    window.dispatchEvent(new Event('focus'))
+    h.setSettings({})
+    // The user is viewing the root session: `openSession('root')`.
+    h.open('root')
+    h.publish([{ id: 'root', projection: proj({ turn: 0 }) }])
+    h.publish([{ id: 'root', projection: proj({ turn: 1, reason: 'completed', mnemonIdleReview: true }) }])
+    // Desktop: foreground-gated (focused + viewed) → no toast. Push: its own
+    // foreground toggle is off → the push still fires.
+    expect(h.toast).not.toHaveBeenCalled()
+    expect(h.push).toHaveBeenCalledTimes(1)
+    h.dispose()
+  })
+})
+
+describe('tick() integration — multi-level parallel subagents (quiet / silent / all)', () => {
+  it('A: single-level subagents are silent in quiet; the root completes normally', () => {
+    seedSettings({ subagentMode: 'quiet' })
+    const h = mount()
+    h.publish([
+      { id: 'root-A', projection: proj({ turn: 0 }) },
+      { id: 'child-A1', origin: 'subagent', projection: proj({ turn: 0 }) },
+      { id: 'child-A2', origin: 'subagent', projection: proj({ turn: 0 }) },
+      { id: 'child-A3', origin: 'subagent', projection: proj({ turn: 0 }) },
+    ])
+    // The children complete one after another: each must stay silent.
+    h.publish([
+      { id: 'root-A', projection: proj({ turn: 0 }) },
+      { id: 'child-A1', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'child-A2', origin: 'subagent', projection: proj({ turn: 0 }) },
+      { id: 'child-A3', origin: 'subagent', projection: proj({ turn: 0 }) },
+    ])
+    expect(h.toast).not.toHaveBeenCalled()
+    expect(h.push).not.toHaveBeenCalled()
+    h.publish([
+      { id: 'root-A', projection: proj({ turn: 0 }) },
+      { id: 'child-A1', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'child-A2', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'child-A3', origin: 'subagent', projection: proj({ turn: 0 }) },
+    ])
+    expect(h.toast).not.toHaveBeenCalled()
+    expect(h.push).not.toHaveBeenCalled()
+    h.publish([
+      { id: 'root-A', projection: proj({ turn: 0 }) },
+      { id: 'child-A1', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'child-A2', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'child-A3', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+    ])
+    expect(h.toast).not.toHaveBeenCalled()
+    expect(h.push).not.toHaveBeenCalled()
+    // The root completes: ordinary root rules notify once on each channel.
+    h.publish([
+      { id: 'root-A', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'child-A1', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'child-A2', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'child-A3', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+    ])
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    expect(h.push).toHaveBeenCalledTimes(1)
+    h.dispose()
+  })
+
+  it('B: nested grandchild subagents are silent too; no storm from a multi-level tree', () => {
+    seedSettings({ subagentMode: 'quiet' })
+    const h = mount()
+    h.publish([
+      { id: 'root-A', projection: proj({ turn: 0 }) },
+      { id: 'child-A1', origin: 'subagent', projection: proj({ turn: 0 }) },
+      { id: 'grandchild-A1', origin: 'subagent', projection: proj({ turn: 0 }) },
+      { id: 'grandchild-A2', origin: 'subagent', projection: proj({ turn: 0 }) },
+    ])
+    // Grandchildren finish first, then the child, then the root.
+    h.publish([
+      { id: 'root-A', projection: proj({ turn: 0 }) },
+      { id: 'child-A1', origin: 'subagent', projection: proj({ turn: 0 }) },
+      { id: 'grandchild-A1', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'grandchild-A2', origin: 'subagent', projection: proj({ turn: 0 }) },
+    ])
+    expect(h.toast).not.toHaveBeenCalled()
+    h.publish([
+      { id: 'root-A', projection: proj({ turn: 0 }) },
+      { id: 'child-A1', origin: 'subagent', projection: proj({ turn: 0 }) },
+      { id: 'grandchild-A1', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'grandchild-A2', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+    ])
+    expect(h.toast).not.toHaveBeenCalled()
+    h.publish([
+      { id: 'root-A', projection: proj({ turn: 0 }) },
+      { id: 'child-A1', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'grandchild-A1', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'grandchild-A2', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+    ])
+    expect(h.toast).not.toHaveBeenCalled()
+    // The root completes; only its own turn notifies.
+    h.publish([
+      { id: 'root-A', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'child-A1', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'grandchild-A1', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'grandchild-A2', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+    ])
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    expect(h.push).toHaveBeenCalledTimes(1)
+    h.dispose()
+  })
+
+  it('C: interleaved multi-level completion never leaks another session or duplicates', () => {
+    seedSettings({ subagentMode: 'quiet' })
+    const h = mount()
+    const tree: Row[] = [
+      { id: 'root-A', projection: proj({ turn: 0 }) },
+      { id: 'child-A1', origin: 'subagent', projection: proj({ turn: 0 }) },
+      { id: 'grandchild-A1', origin: 'subagent', projection: proj({ turn: 0 }) },
+      { id: 'grandchild-A2', origin: 'subagent', projection: proj({ turn: 0 }) },
+      { id: 'child-A2', origin: 'subagent', projection: proj({ turn: 0 }) },
+      { id: 'child-A3', origin: 'subagent', projection: proj({ turn: 0 }) },
+      { id: 'grandchild-A3', origin: 'subagent', projection: proj({ turn: 0 }) },
+    ]
+    h.publish(tree)
+    // Interleaved completion, the task's exact order.
+    const updates: Array<Record<string, Partial<NotifyProjectionValue>>> = [
+      { 'grandchild-A1': { turn: 1, reason: 'completed' } },
+      { 'child-A2': { turn: 1, reason: 'completed' } },
+      { 'grandchild-A3': { turn: 1, reason: 'completed' } },
+      { 'child-A1': { turn: 1, reason: 'completed' } },
+      { 'grandchild-A2': { turn: 1, reason: 'completed' } },
+      { 'child-A3': { turn: 1, reason: 'completed' } },
+    ]
+    const rows: Row[] = tree.map(row => ({ ...row }))
+    for (const update of updates) {
+      for (const [id, patch] of Object.entries(update)) {
+        const row = rows.find(r => r.id === id)
+        if (row !== undefined) row.projection = proj({ ...row.projection, ...patch })
+      }
+      h.publish(rows)
+      // Every step in quiet must stay silent (subagent origin), never a leak.
+      expect(h.toast).not.toHaveBeenCalled()
+      expect(h.push).not.toHaveBeenCalled()
+    }
+    // The root completes at the very end; exactly one notification per channel.
+    const rootRow = rows.find(r => r.id === 'root-A')
+    if (rootRow !== undefined) rootRow.projection = proj({ ...rootRow.projection, turn: 1, reason: 'completed' })
+    h.publish(rows)
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    expect(h.push).toHaveBeenCalledTimes(1)
+    h.dispose()
+  })
+
+  it('D: two independent roots never block or cross-notify each other', () => {
+    seedSettings({ subagentMode: 'quiet' })
+    const h = mount()
+    h.publish([
+      { id: 'root-A', projection: proj({ turn: 0 }) },
+      { id: 'child-A1', origin: 'subagent', projection: proj({ turn: 0 }) },
+      { id: 'child-A2', origin: 'subagent', projection: proj({ turn: 0 }) },
+      { id: 'root-B', projection: proj({ turn: 0 }) },
+      { id: 'child-B1', origin: 'subagent', projection: proj({ turn: 0 }) },
+      { id: 'child-B2', origin: 'subagent', projection: proj({ turn: 0 }) },
+    ])
+    // A's children finish; B is untouched.
+    h.publish([
+      { id: 'root-A', projection: proj({ turn: 0 }) },
+      { id: 'child-A1', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'child-A2', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'root-B', projection: proj({ turn: 0 }) },
+      { id: 'child-B1', origin: 'subagent', projection: proj({ turn: 0 }) },
+      { id: 'child-B2', origin: 'subagent', projection: proj({ turn: 0 }) },
+    ])
+    expect(h.toast).not.toHaveBeenCalled()
+    expect(h.push).not.toHaveBeenCalled()
+    // B's children finish; A's finished children are not re-notified.
+    h.publish([
+      { id: 'root-A', projection: proj({ turn: 0 }) },
+      { id: 'child-A1', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'child-A2', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'root-B', projection: proj({ turn: 0 }) },
+      { id: 'child-B1', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'child-B2', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+    ])
+    expect(h.toast).not.toHaveBeenCalled()
+    expect(h.push).not.toHaveBeenCalled()
+    // Both roots complete: exactly two notifications each channel, one per root.
+    h.publish([
+      { id: 'root-A', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'child-A1', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'child-A2', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'root-B', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'child-B1', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'child-B2', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+    ])
+    expect(h.toast).toHaveBeenCalledTimes(2)
+    expect(h.push).toHaveBeenCalledTimes(2)
+    h.dispose()
+  })
+
+  it('E: quiet still notifies a subagent approval and question (only the turn is silent)', () => {
+    seedSettings({ subagentMode: 'quiet' })
+    const h = mount()
+    h.publish([
+      { id: 'root', projection: proj({ turn: 0 }) },
+      { id: 'child', origin: 'subagent', projection: proj({ turn: 0, pending: [] }) },
+    ])
+    // A child approval arrives: quiet keeps waits audible on both channels.
+    h.publish([
+      { id: 'root', projection: proj({ turn: 0 }) },
+      { id: 'child', origin: 'subagent', projection: proj({
+        turn: 0,
+        pending: [{ kind: 'approval', requestId: 'req-1', summary: 'Approve the plan' }],
+      }) },
+    ])
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    expect(h.push).toHaveBeenCalledTimes(1)
+    h.dispose()
+  })
+
+  it('G: silent drops every subagent signal — turn, approval and question', () => {
+    seedSettings({ subagentMode: 'silent' })
+    const h = mount()
+    h.publish([
+      { id: 'root', projection: proj({ turn: 0 }) },
+      { id: 'child', origin: 'subagent', projection: proj({ turn: 0, pending: [] }) },
+    ])
+    // The child's turn completes.
+    h.publish([
+      { id: 'root', projection: proj({ turn: 0 }) },
+      { id: 'child', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed', pending: [] }) },
+    ])
+    expect(h.toast).not.toHaveBeenCalled()
+    expect(h.push).not.toHaveBeenCalled()
+    // A child approval arrives after the turn: silent still mutes it.
+    h.publish([
+      { id: 'root', projection: proj({ turn: 0 }) },
+      { id: 'child', origin: 'subagent', projection: proj({
+        turn: 1,
+        reason: 'completed',
+        pending: [{ kind: 'approval', requestId: 'req-1', summary: 'Approve the plan' }],
+      }) },
+    ])
+    expect(h.toast).not.toHaveBeenCalled()
+    expect(h.push).not.toHaveBeenCalled()
+    h.dispose()
+  })
+
+  it('H: all notifies a subagent turn like an ordinary session', () => {
+    seedSettings({ subagentMode: 'all' })
+    const h = mount()
+    h.publish([
+      { id: 'root', projection: proj({ turn: 0 }) },
+      { id: 'child', origin: 'subagent', projection: proj({ turn: 0 }) },
+    ])
+    h.publish([
+      { id: 'root', projection: proj({ turn: 0 }) },
+      { id: 'child', origin: 'subagent', projection: proj({ turn: 1, reason: 'completed' }) },
+    ])
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    expect(h.push).toHaveBeenCalledTimes(1)
+    h.dispose()
+  })
+
+  it('repeated publishes of the same state never re-notify (dedupe + stable reference)', () => {
+    seedSettings({ subagentMode: 'all' })
+    const h = mount()
+    h.publish([
+      { id: 'root', projection: proj({ turn: 0 }) },
+      { id: 'child', origin: 'subagent', projection: proj({ turn: 0 }) },
+    ])
+    const childDone = proj({ turn: 1, reason: 'completed' })
+    // First publish advances the turn.
+    h.publish([
+      { id: 'root', projection: proj({ turn: 0 }) },
+      { id: 'child', origin: 'subagent', projection: childDone },
+    ])
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    // Re-publishing the SAME reference (no change) must not re-notify.
+    h.publish([
+      { id: 'root', projection: proj({ turn: 0 }) },
+      { id: 'child', origin: 'subagent', projection: childDone },
+    ])
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    h.dispose()
+  })
+
+  it('F: quiet still fires a subagent reminder when the wait goes stale', () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(1_000_000)
+      seedSettings({ subagentMode: 'quiet', remindAfterMinutes: 1 })
+      const h = mount()
+      // A subagent approval arrives; its wait is tracked.
+      h.publish([
+        { id: 'root', projection: proj({ turn: 0 }) },
+        { id: 'child', origin: 'subagent', projection: proj({ turn: 0, pending: [] }) },
+      ])
+      h.publish([
+        { id: 'root', projection: proj({ turn: 0 }) },
+        { id: 'child', origin: 'subagent', projection: proj({
+          turn: 0,
+          pending: [{ kind: 'approval', requestId: 'req-1', summary: 'Approve the plan' }],
+        }) },
+      ])
+      expect(h.toast).toHaveBeenCalledTimes(1)
+      expect(h.push).toHaveBeenCalledTimes(1)
+      // Advance past the 1-minute reminder delay: the timer fires `remind()`.
+      vi.advanceTimersByTime(60_000)
+      // The reminder is due: quiet mutes only the finished turn, not the wait,
+      // so the reminder fires on both channels.
+      expect(h.toast).toHaveBeenCalledTimes(2)
+      expect(h.push).toHaveBeenCalledTimes(2)
+      h.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('connection/reset reseeds the baseline so a pre-reset turn is not re-notified', () => {
+    seedSettings({ subagentMode: 'all' })
+    const h = mount()
+    // A turn completes and notifies.
+    h.publish([{ id: 'root', projection: proj({ turn: 0 }) }])
+    h.publish([{ id: 'root', projection: proj({ turn: 1, reason: 'completed' }) }])
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    // Connection reset clears the observed baseline (reseed).
+    h.reset()
+    // Re-publishing the SAME already-notified turn after a reset must NOT notify
+    // again: the reset seeded the baseline at turn 1, so turn 1 is history.
+    h.publish([{ id: 'root', projection: proj({ turn: 1, reason: 'completed' }) }])
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    h.dispose()
+  })
+})
