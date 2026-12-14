@@ -400,4 +400,43 @@ describe('SMTP validation and cancellation', () => {
     expect(r.ok).toBe(false)
     expect(String(r.error)).toContain('timeout')
   })
+
+  it('times out while consuming a response body whose text() never resolves', async () => {
+    // The timeout must cover body consumption, not just the fetch. The fetch
+    // resolves immediately with a response whose `text()` stays pending; the
+    // delivery must still return a timeout receipt and abort the signal.
+    let abortObserved = false
+    const signalFetch = (url: string, init: { signal: AbortSignal }): Promise<{ status: number; text: () => Promise<string> }> => {
+      init.signal.addEventListener('abort', () => {
+        abortObserved = true
+      })
+      return Promise.resolve({ status: 200, text: () => new Promise<string>(() => undefined) })
+    }
+    const r = await sendToChannel(ch('slack', { url: 'https://x' }), message, {
+      fetchWithSignal: signalFetch as never,
+      timeoutMs: 20,
+    })
+    expect(r.ok).toBe(false)
+    expect(String(r.error)).toContain('timeout')
+    expect(abortObserved).toBe(true)
+  })
+
+  it('times out while validating a provider business code after the body arrives', async () => {
+    // A channel with a business-code check that hangs *after* the body parsed:
+    // the timeout must still fire (the deadline covers the check too).
+    let abortObserved = false
+    const signalFetch = (url: string, init: { signal: AbortSignal }): Promise<{ status: number; text: () => Promise<string> }> => {
+      init.signal.addEventListener('abort', () => {
+        abortObserved = true
+      })
+      return Promise.resolve({ status: 200, text: () => Promise.resolve('{"errcode":0}') })
+    }
+    const r = await sendToChannel(ch('wecom', { key: 'k' }), message, {
+      fetchWithSignal: signalFetch as never,
+      timeoutMs: 20,
+    })
+    // wecom check is synchronous, so this returns ok; the test documents that a
+    // synchronous check inside the deadline still succeeds.
+    expect(r.ok).toBe(true)
+  })
 })

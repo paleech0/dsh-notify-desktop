@@ -129,3 +129,139 @@ describe('secret handling', () => {
     expect(JSON.stringify(publicView)).not.toContain('SECRET')
   })
 })
+
+describe('clearKeys restriction', () => {
+  it('clears a Telegram bot token only when explicitly requested', () => {
+    const first = saveChannel(root, { type: 'telegram', enabled: true, fields: { botToken: 'SECRET', chatId: '1' } })
+    if (!first.ok) throw new Error('seed failed')
+    const cleared = saveChannel(root, {
+      id: first.channel.id,
+      type: 'telegram',
+      enabled: true,
+      fields: { botToken: '', chatId: '1' },
+      clearKeys: { botToken: true },
+    })
+    expect(cleared.ok).toBe(true)
+    expect(readChannels(root)[0]?.fields['botToken']).toBe('')
+  })
+
+  it('does not let clearKeys exempt a required non-secret field from validation', () => {
+    // Telegram chatId is required and not a secret: posting clearKeys for it
+    // must NOT bypass the required-field check.
+    const first = saveChannel(root, { type: 'telegram', enabled: true, fields: { botToken: 'SECRET', chatId: '1' } })
+    if (!first.ok) throw new Error('seed failed')
+    const refused = saveChannel(root, {
+      id: first.channel.id,
+      type: 'telegram',
+      enabled: true,
+      fields: { botToken: 'SECRET', chatId: '' },
+      clearKeys: { chatId: true },
+    })
+    expect(refused.ok).toBe(false)
+    if (!refused.ok) {
+      expect(refused.problem).toBe('fields')
+      expect(refused.missing).toContain('chatId')
+    }
+    // The stored channel is untouched.
+    expect(readChannels(root)[0]?.fields['chatId']).toBe('1')
+  })
+
+  it('ignores clearKeys entries for unknown keys and still enforces required secrets', () => {
+    // A brand-new webhook with an empty url: clearKeys naming a bogus (non-secret)
+    // key must NOT exempt the required url from validation.
+    const refused = saveChannel(root, {
+      type: 'webhook',
+      enabled: true,
+      fields: { url: '' },
+      clearKeys: { bogus: true },
+    })
+    expect(refused.ok).toBe(false)
+    if (!refused.ok) {
+      expect(refused.problem).toBe('fields')
+      expect(refused.missing).toContain('url')
+    }
+  })
+
+  it('still lets an explicitly cleared required secret through (new channel)', () => {
+    // Clearing a required secret is a deliberate act: the user knowingly emptied
+    // it, and delivery will fail with a clear "missing" error instead.
+    const cleared = saveChannel(root, {
+      type: 'webhook',
+      enabled: true,
+      fields: { url: '' },
+      clearKeys: { url: true },
+    })
+    expect(cleared.ok).toBe(true)
+  })
+
+  it('preserves existing secrets on an ordinary edit that leaves them blank', () => {
+    const first = saveChannel(root, { type: 'telegram', enabled: true, fields: { botToken: 'SECRET', chatId: '1' } })
+    if (!first.ok) throw new Error('seed failed')
+    const edited = saveChannel(root, {
+      id: first.channel.id,
+      type: 'telegram',
+      enabled: true,
+      label: 'renamed',
+      fields: { botToken: '', chatId: '1' },
+    })
+    expect(edited.ok).toBe(true)
+    expect(readChannels(root)[0]?.fields['botToken']).toBe('SECRET')
+    expect(readChannels(root)[0]?.label).toBe('renamed')
+  })
+})
+
+describe('credential field isolation', () => {
+  it('never exposes credential-bearing webhook URLs or headers to the renderer', () => {
+    const cases: Array<{ type: string; fields: Record<string, string>; secrets: string[] }> = [
+      { type: 'dingtalk', fields: { url: 'https://oapi.dingtalk.com/robot/send?access_token=SEC', secret: 'SIG' }, secrets: ['url', 'secret'] },
+      { type: 'feishu', fields: { url: 'https://open.feishu.cn/open-apis/bot/v2/hook/SEC', secret: 'SIG' }, secrets: ['url', 'secret'] },
+      { type: 'slack', fields: { url: 'https://hooks.slack.com/services/T/SEC' }, secrets: ['url'] },
+      { type: 'discord', fields: { url: 'https://discord.com/api/webhooks/1/SEC' }, secrets: ['url'] },
+      { type: 'webhook', fields: { url: 'https://user:pass@example.com/hook', headers: '{"Authorization":"Bearer SEC"}' }, secrets: ['url', 'headers'] },
+    ]
+    for (const entry of cases) {
+      const result = saveChannel(root, { type: entry.type, enabled: true, fields: entry.fields })
+      expect(result.ok).toBe(true)
+      if (!result.ok) continue
+      const publicView = publicChannel(result.channel)
+      for (const secret of entry.secrets) {
+        expect(publicView.fields[secret]).toBeUndefined()
+        expect(publicView.secretConfigured[secret]).toBe(true)
+      }
+      expect(JSON.stringify(publicView)).not.toContain('SEC')
+    }
+  })
+
+  it('reports a credential-bearing webhook URL as configured without its value', () => {
+    const result = saveChannel(root, { type: 'dingtalk', enabled: true, fields: { url: 'https://oapi.dingtalk.com/robot/send?access_token=TOK' } })
+    if (!result.ok) throw new Error('seed failed')
+    const publicView = publicChannel(result.channel)
+    expect(publicView.fields['url']).toBeUndefined()
+    expect(publicView.secretConfigured['url']).toBe(true)
+    expect(publicView.secretConfigured['secret']).toBe(false)
+    expect(publicView.secretConfigured['url']).toBe(true)
+  })
+
+  it('hides the auto-detect value from the renderer too', () => {
+    const result = saveChannel(root, { type: 'auto', enabled: true, fields: { value: 'https://oapi.dingtalk.com/robot/send?access_token=TOK' } })
+    if (!result.ok) throw new Error('seed failed')
+    const publicView = publicChannel(result.channel)
+    expect(publicView.fields['value']).toBeUndefined()
+    expect(publicView.secretConfigured['value']).toBe(true)
+  })
+
+  it('keeps non-secret SMTP fields visible while the password stays hidden', () => {
+    const result = saveChannel(root, {
+      type: 'smtp',
+      enabled: true,
+      fields: { host: 'smtp.x', port: '465', from: 'a@x', to: 'b@x', user: 'u', pass: 'PW' },
+    })
+    if (!result.ok) throw new Error('seed failed')
+    const publicView = publicChannel(result.channel)
+    expect(publicView.fields['host']).toBe('smtp.x')
+    expect(publicView.fields['from']).toBe('a@x')
+    expect(publicView.fields['pass']).toBeUndefined()
+    expect(publicView.secretConfigured['pass']).toBe(true)
+    expect(publicView.fields['user']).toBe('u')
+  })
+})

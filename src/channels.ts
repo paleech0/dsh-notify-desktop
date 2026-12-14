@@ -78,11 +78,14 @@ function fields(list: ChannelField[]): readonly ChannelField[] {
 
 export const CHANNEL_FIELDS: Readonly<Record<ChannelType, readonly ChannelField[]>> = Object.freeze({
   auto: fields([
-    { key: 'value', labelKey: 'settings.push.field.value', required: true, placeholder: '粘贴 URL / key / token' },
+    { key: 'value', labelKey: 'settings.push.field.value', required: true, secret: true, placeholder: '粘贴 URL / key / token' },
   ]),
   webhook: fields([
-    { key: 'url', labelKey: 'settings.push.field.url', required: true, placeholder: 'https://example.com/hook' },
-    { key: 'headers', labelKey: 'settings.push.field.headers', required: false, placeholder: '{"Authorization":"Bearer ..."}' },
+    // A webhook URL may embed credentials in the query string or userinfo, and
+    // the custom headers may carry an Authorization / API-key value. Both are
+    // treated as secrets: they never reach the renderer as their value.
+    { key: 'url', labelKey: 'settings.push.field.url', required: true, secret: true, placeholder: 'https://example.com/hook' },
+    { key: 'headers', labelKey: 'settings.push.field.headers', required: false, secret: true, placeholder: '{"Authorization":"Bearer ..."}' },
     { key: 'jsonBody', labelKey: 'settings.push.field.jsonBody', required: false, placeholder: '{"text":"{title}\\n{body}"}' },
   ]),
   bark: fields([
@@ -102,11 +105,14 @@ export const CHANNEL_FIELDS: Readonly<Record<ChannelType, readonly ChannelField[
     { key: 'key', labelKey: 'settings.push.field.wecomKey', required: true, secret: true, kind: 'password' },
   ]),
   dingtalk: fields([
-    { key: 'url', labelKey: 'settings.push.field.url', required: true, placeholder: 'https://oapi.dingtalk.com/robot/send?access_token=...' },
+    // The webhook URL embeds `access_token=…` in its query string; the URL is
+    // treated as a secret so the token never reaches the renderer.
+    { key: 'url', labelKey: 'settings.push.field.url', required: true, secret: true, placeholder: 'https://oapi.dingtalk.com/robot/send?access_token=...' },
     { key: 'secret', labelKey: 'settings.push.field.secret', required: false, secret: true, kind: 'password' },
   ]),
   feishu: fields([
-    { key: 'url', labelKey: 'settings.push.field.url', required: true, placeholder: 'https://open.feishu.cn/open-apis/bot/v2/hook/...' },
+    // The webhook URL carries the hook credential in its path; treated as a secret.
+    { key: 'url', labelKey: 'settings.push.field.url', required: true, secret: true, placeholder: 'https://open.feishu.cn/open-apis/bot/v2/hook/...' },
     { key: 'secret', labelKey: 'settings.push.field.secret', required: false, secret: true, kind: 'password' },
   ]),
   telegram: fields([
@@ -125,10 +131,12 @@ export const CHANNEL_FIELDS: Readonly<Record<ChannelType, readonly ChannelField[
     { key: 'priority', labelKey: 'settings.push.field.priority', required: false, kind: 'number', placeholder: '5' },
   ]),
   slack: fields([
-    { key: 'url', labelKey: 'settings.push.field.url', required: true, placeholder: 'https://hooks.slack.com/services/...' },
+    // The incoming-webhook URL is the credential itself; treated as a secret.
+    { key: 'url', labelKey: 'settings.push.field.url', required: true, secret: true, placeholder: 'https://hooks.slack.com/services/...' },
   ]),
   discord: fields([
-    { key: 'url', labelKey: 'settings.push.field.url', required: true, placeholder: 'https://discord.com/api/webhooks/...' },
+    // The webhook URL carries the webhook id + token; treated as a secret.
+    { key: 'url', labelKey: 'settings.push.field.url', required: true, secret: true, placeholder: 'https://discord.com/api/webhooks/...' },
   ]),
   wxpusher: fields([
     { key: 'appToken', labelKey: 'settings.push.field.appToken', required: true, secret: true, kind: 'password', placeholder: 'AT_...' },

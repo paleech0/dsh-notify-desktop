@@ -180,6 +180,8 @@ scoop install ffmpeg           # 已装 Scoop
 
 **存在哪里。** 渠道和密钥保存在 `%LOCALAPPDATA%\dsh-notify\channels.json`（不进浏览器 localStorage），写入走临时文件 + rename。手动改文件后需重启桌面端。
 
+**什么不会到渲染层。** 所有带凭据的字段只存宿主侧：字段元数据标 `secret`，宿主只回 `secretConfigured` 布尔而不是值，编辑留空时宿主重新套用已存值。这覆盖 token（Bark / Telegram / ntfy / Gotify / WxPusher / PushDeer / Qmsg / KOOK / Matrix / Pushover / WeCom / SMTP 密码）、签名密钥（钉钉 / 飞书）、以及带凭据的 webhook URL 或自定义请求头——钉钉（query 里的 `access_token`）、飞书（路径里的 hook 凭据）、Slack、Discord、通用 webhook 的 `url` 和 `headers`（可能含 `Authorization` / API key）。凭据不会出现在页面内存、日志行、回执或诊断消息里。
+
 **逐渠道填什么。** `*` 为必填；其余可留空。
 
 | 渠道 | 必填 | 选填 | 说明 / 示例 |

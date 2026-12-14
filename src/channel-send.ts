@@ -49,6 +49,8 @@ export interface DispatchOptions {
   readonly smtpDeliver?: (channel: ChannelConfig, message: PushMessage) => Promise<void>
   /** Test seam: an abortable fetch (the default uses AbortController + fetch). */
   readonly fetchWithSignal?: (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal }) => Promise<FetchResponseLike>
+  /** Test seam: the socket factory used by the SMTP delivery (default node:net/node:tls). */
+  readonly smtpSocketFactory?: (plan: SmtpPlan) => Socket
 }
 
 /** One prepared HTTP request plus its business-code check. */
@@ -556,13 +558,28 @@ export interface SmtpPlan {
   readonly secure: 'ssl' | 'starttls' | 'none'
   readonly user: string
   readonly pass: string
+  /** The display form for the RFC822 `From:` header, e.g. `DSH <dsh@example.com>`. */
   readonly from: string
+  /** The bare envelope addresses for `MAIL FROM:<...>` and `RCPT TO:<...>`. */
+  readonly fromEnvelope: string
   readonly to: readonly string[]
   readonly data: string
 }
 
 /**
- * Reject a mailbox value that could inject an SMTP command or an RFC822 header.
+ * One parsed mailbox: the display form for the RFC822 header and the bare
+ * address for the SMTP envelope command.
+ */
+interface ParsedMailbox {
+  /** The RFC822 `From:` / `To:` representation, e.g. `DSH <dsh@example.com>`. */
+  readonly header: string
+  /** The bare `local@domain` used in `MAIL FROM:<...>` / `RCPT TO:<...>`. */
+  readonly envelope: string
+}
+
+/**
+ * Reject a mailbox value that could inject an SMTP command or an RFC822 header,
+ * and split its RFC822 header representation from its SMTP envelope address.
  *
  * `from` and `to` are interpolated into three places that must stay one line
  * each: the RFC822 `From:` / `To:` headers, the SMTP `MAIL FROM:<...>` command,
@@ -571,11 +588,16 @@ export interface SmtpPlan {
  * (e.g. `\r\nBcc: <victim>`). NUL and other C0 controls are rejected for the
  * same reason, plus the address must look like an actual mailbox so an angle
  * bracket or a stray space cannot break out of `<...>`.
+ *
+ * A display-name mailbox (`DSH <dsh@example.com>`) keeps its display form in
+ * the RFC822 header but only the bare address rides the SMTP envelope — the
+ * command must never contain the display name. A display name is preserved
+ * verbatim (UTF-8 included); only the address part is validated as a mailbox.
  * @param value - the address to validate.
- * @returns the trimmed address.
+ * @returns the header form and the envelope address.
  * @throws {ChannelBuildError} when the value is not a single safe mailbox.
  */
-function safeMailbox(value: string): string {
+function safeMailbox(value: string): ParsedMailbox {
   const mailbox = value.trim()
   if (mailbox === '') throw new ChannelBuildError('empty mailbox')
   if (/[\r\n\0-\x1f\x7f]/.test(mailbox)) {
@@ -587,25 +609,39 @@ function safeMailbox(value: string): string {
   const angle = /^([^<>]*)<([^<>]+)>$/.exec(mailbox)
   const core = angle === null ? mailbox : angle[2] ?? ''
   if (core === '' || core.includes('<') || core.includes('>')) throw new ChannelBuildError('mailbox has a malformed address part')
-  const at = core.lastIndexOf('@')
-  if (at <= 0 || at >= core.length - 1) throw new ChannelBuildError('mailbox is not an email address')
-  // No space or another bracket can leak into the SMTP command path; the
-  // display-name form is safe only when the address part is clean and the name
-  // carries no quote or control.
-  if (/\s/.test(core)) throw new ChannelBuildError('mailbox address part contains whitespace')
+  const firstAt = core.indexOf('@')
+  const lastAt = core.lastIndexOf('@')
+  if (firstAt !== lastAt) throw new ChannelBuildError('mailbox address part has multiple @ symbols')
+  if (lastAt <= 0 || lastAt >= core.length - 1) throw new ChannelBuildError('mailbox is not an email address')
+  // No space, comma, semicolon or another bracket can leak into the SMTP
+  // command path: a `,` or `;` inside one mailbox is an unintended separator,
+  // and a comma in the local part would split the address or a header value.
+  // The display-name form is safe only when the address part is clean and the
+  // name carries no quote or control.
+  if (/[\s,;]/.test(core)) throw new ChannelBuildError('mailbox address part contains whitespace or a separator')
   if (angle !== null && /["\\\r\n]/.test(angle[1] ?? '')) {
     throw new ChannelBuildError('mailbox display name is malformed')
   }
-  return mailbox
+  // The display form (for the RFC822 header) and the bare envelope address are
+  // separate on purpose: `MAIL FROM:<DSH <dsh@example.com>>` would be invalid
+  // SMTP, so only `dsh@example.com` ever reaches the envelope command. A
+  // trailing space before `<` is cosmetic and is dropped from the header too.
+  const display = (angle?.[1] ?? '').trimEnd()
+  const header = display === '' ? core : display + ' <' + core + '>'
+  return { header, envelope: core }
 }
 
 /** Split a recipient list into validated individual mailboxes. */
-function safeRecipients(value: string): string[] {
+function safeRecipients(value: string): ParsedMailbox[] {
+  // An empty segment between separators (`a@x,,b@x`) is a malformed list, not
+  // "drop the empties": it is what an unintended comma produces, and silently
+  // dropping it would deliver to an address the user never meant to drop.
   const parts = value
     .split(/[,;]/)
     .map(part => part.trim())
-    .filter(part => part !== '')
-  if (parts.length === 0) throw new ChannelBuildError('no recipient')
+  if (parts.length === 0 || parts.some(part => part === '')) {
+    throw new ChannelBuildError('no recipient')
+  }
   return parts.map(safeMailbox)
 }
 
@@ -632,8 +668,8 @@ export function buildSmtpPlan(channel: ChannelConfig, message: PushMessage): Smt
   const user = f('user')
   const pass = f('pass')
   const headers = [
-    'From: ' + from,
-    'To: ' + to.join(', '),
+    'From: ' + from.header,
+    'To: ' + to.map(entry => entry.header).join(', '),
     'Subject: =?UTF-8?B?' + Buffer.from(message.title, 'utf8').toString('base64') + '?=',
     'Date: ' + new Date(message.timestamp).toUTCString(),
     'MIME-Version: 1.0',
@@ -642,7 +678,17 @@ export function buildSmtpPlan(channel: ChannelConfig, message: PushMessage): Smt
   ]
   const body = wrapBase64(joinedText(message))
   const data = headers.join('\r\n') + '\r\n\r\n' + body + '\r\n'
-  return { host, port, secure, user, pass, from, to, data }
+  return {
+    host,
+    port,
+    secure,
+    user,
+    pass,
+    from: from.header,
+    fromEnvelope: from.envelope,
+    to: to.map(entry => entry.envelope),
+    data,
+  }
 }
 
 /**
@@ -745,6 +791,8 @@ class SmtpSession {
    * On any failure the *new* secure socket is destroyed and the plain one is
    * closed too, so neither half of the connection survives detached and the
    * caller's timeout cannot leave an orphaned socket holding the server open.
+   * A close during the handshake (the cancellation path) also rejects, so the
+   * awaiting caller never hangs on a destroyed socket that emits no error.
    */
   async upgradeTls(host: string): Promise<void> {
     const plain = this.socket
@@ -755,6 +803,7 @@ class SmtpSession {
       await new Promise<void>((resolve, reject) => {
         secure.once('secureConnect', () => resolve())
         secure.once('error', (error: Error) => reject(error))
+        secure.once('close', () => reject(new Error('smtp: TLS handshake aborted')))
       })
     } catch (error) {
       secure.destroy()
@@ -782,17 +831,50 @@ class SmtpSession {
 }
 
 /** Connect and deliver one SMTP message. */
-async function deliverSmtp(plan: SmtpPlan, onCancel?: (cancel: () => void) => void): Promise<void> {
-  const socket = plan.secure === 'ssl'
-    ? tlsConnect({ host: plan.host, port: plan.port })
-    : netConnect({ host: plan.host, port: plan.port })
-  await new Promise<void>((resolve, reject) => {
-    socket.once(plan.secure === 'ssl' ? 'secureConnect' : 'connect', () => resolve())
-    socket.once('error', (error: Error) => reject(error))
+async function deliverSmtp(
+  plan: SmtpPlan,
+  onCancel?: (cancel: () => void) => void,
+  socketFactory?: (plan: SmtpPlan) => Socket,
+): Promise<void> {
+  const socket = socketFactory !== undefined
+    ? socketFactory(plan)
+    : plan.secure === 'ssl'
+      ? tlsConnect({ host: plan.host, port: plan.port })
+      : netConnect({ host: plan.host, port: plan.port })
+  // Register the cancellation hook at the earliest possible point — right after
+  // the raw socket exists, before the connection settles — so a timeout during
+  // DNS resolution, TCP connect, or the TLS handshake still destroys the socket
+  // instead of leaving it half-open. The session (which owns the reply buffer
+  // and the STARTTLS upgrade) is created lazily: until then, cancelling is a
+  // plain `socket.destroy()`, which aborts the connect and rejects the waiter.
+  let session: SmtpSession | null = null
+  let settled = false
+  onCancel?.(() => {
+    if (session !== null) {
+      session.destroy()
+    } else {
+      socket.destroy()
+    }
   })
-  const session = new SmtpSession(socket)
-  onCancel?.(() => session.destroy())
   try {
+    await new Promise<void>((resolve, reject) => {
+      socket.once(plan.secure === 'ssl' ? 'secureConnect' : 'connect', () => {
+        if (socket.destroyed) {
+          reject(new Error('smtp: cancelled'))
+          return
+        }
+        settled = true
+        resolve()
+      })
+      socket.once('error', (error: Error) => reject(error))
+      // If the socket is destroyed before it connects (the cancellation path),
+      // the connect never fires and only the error does — but some stacks emit
+      // neither. Guard against a destroy that produces no event at all.
+      socket.once('close', () => {
+        if (!settled) reject(new Error('smtp: cancelled by timeout'))
+      })
+    })
+    session = new SmtpSession(socket)
     const greeting = await session.readReply()
     if (!greeting.startsWith('220')) throw new Error('smtp: bad greeting ' + greeting)
     await session.command('EHLO dsh-notify-desktop', '250')
@@ -806,7 +888,7 @@ async function deliverSmtp(plan: SmtpPlan, onCancel?: (cancel: () => void) => vo
       await session.command(Buffer.from(plan.user, 'utf8').toString('base64'), '334')
       await session.command(Buffer.from(plan.pass, 'utf8').toString('base64'), '235')
     }
-    await session.command('MAIL FROM:<' + plan.from + '>', '250')
+    await session.command('MAIL FROM:<' + plan.fromEnvelope + '>', '250')
     for (const recipient of plan.to) await session.command('RCPT TO:<' + recipient + '>', '250')
     await session.command('DATA', '354')
     session.write(plan.data.replace(/\r\n\./g, '\r\n..') + '.')
@@ -814,19 +896,25 @@ async function deliverSmtp(plan: SmtpPlan, onCancel?: (cancel: () => void) => vo
     if (!done.startsWith('250')) throw new Error('smtp: DATA refused ' + done)
     session.write('QUIT')
   } finally {
-    session.end()
+    session?.end()
   }
 }
 
 /** The default SMTP delivery (overridable by `options.smtpDeliver`). */
-async function defaultSmtpDeliver(channel: ChannelConfig, message: PushMessage, onCancel?: (cancel: () => void) => void): Promise<void> {
-  await deliverSmtp(buildSmtpPlan(channel, message), onCancel)
+async function defaultSmtpDeliver(
+  channel: ChannelConfig,
+  message: PushMessage,
+  onCancel?: (cancel: () => void) => void,
+  socketFactory?: (plan: SmtpPlan) => Socket,
+): Promise<void> {
+  await deliverSmtp(buildSmtpPlan(channel, message), onCancel, socketFactory)
 }
 
 /** Parse a response body as JSON (null when it is not JSON). */
-async function readJson(response: FetchResponseLike): Promise<unknown> {
+async function readJson(response: FetchResponseLike, signal?: AbortSignal): Promise<unknown> {
   try {
     const text = await response.text()
+    if (signal?.aborted === true) throw new Error('aborted')
     if (text.trim() === '') return null
     return JSON.parse(text)
   } catch {
@@ -879,7 +967,7 @@ export async function sendToChannel(
       const deliver = options.smtpDeliver ?? defaultSmtpDeliver
       let cancel: (() => void) | undefined
       await withTimeout(
-        deliver(channel, effective, (hook) => { cancel = hook }),
+        deliver(channel, effective, (hook) => { cancel = hook }, options.smtpSocketFactory),
         timeoutMs,
         () => cancel?.(),
       )
@@ -903,13 +991,18 @@ export async function sendToChannel(
         if (fetchImpl === undefined) throw new Error('no fetch available')
         return fetchImpl(url, fetchInit)
       })
-    const response = await withTimeout(
-      doFetch(call.url, { ...init, signal: controller.signal }),
-      timeoutMs,
-      () => controller.abort(),
-    )
-    const verdict = call.check === undefined ? statusOk(response.status) : call.check(response.status, await readJson(response))
-    return { id, type, label, ok: verdict.ok, status: response.status, ...(verdict.error === undefined ? {} : { error: verdict.error }) }
+    // One deadline covers the whole exchange: the fetch, the response headers,
+    // the body consumption (`readJson`), and the business-code check. Aborting
+    // the controller on expiry tears down the request *and* the response stream
+    // (the fetch signal aborts both), so a response whose `text()` never
+    // resolves cannot hold the delivery open past the deadline.
+    const verdict = await withTimeout((async (): Promise<{ ok: boolean; status: number; error?: string }> => {
+      const response = await doFetch(call.url, { ...init, signal: controller.signal })
+      const json = call.check === undefined ? undefined : await readJson(response, controller.signal)
+      const checked = call.check === undefined ? statusOk(response.status) : call.check(response.status, json)
+      return { ok: checked.ok, status: response.status, ...(checked.error === undefined ? {} : { error: checked.error }) }
+    })(), timeoutMs, () => controller.abort())
+    return { id, type, label, ok: verdict.ok, status: verdict.status, ...(verdict.error === undefined ? {} : { error: verdict.error }) }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
     return { id, type, label, ok: false, error: reason }

@@ -1,3 +1,4 @@
+import { type Socket } from 'node:net';
 import { type ChannelConfig, type ChannelReceipt, type PushMessage } from './channels.ts';
 /** A structural subset of `fetch` so this file needs no DOM lib types. */
 export interface FetchResponseLike {
@@ -27,6 +28,8 @@ export interface DispatchOptions {
         body?: string;
         signal: AbortSignal;
     }) => Promise<FetchResponseLike>;
+    /** Test seam: the socket factory used by the SMTP delivery (default node:net/node:tls). */
+    readonly smtpSocketFactory?: (plan: SmtpPlan) => Socket;
 }
 /** One prepared HTTP request plus its business-code check. */
 export interface HttpCall {
@@ -59,7 +62,10 @@ export interface SmtpPlan {
     readonly secure: 'ssl' | 'starttls' | 'none';
     readonly user: string;
     readonly pass: string;
+    /** The display form for the RFC822 `From:` header, e.g. `DSH <dsh@example.com>`. */
     readonly from: string;
+    /** The bare envelope addresses for `MAIL FROM:<...>` and `RCPT TO:<...>`. */
+    readonly fromEnvelope: string;
     readonly to: readonly string[];
     readonly data: string;
 }

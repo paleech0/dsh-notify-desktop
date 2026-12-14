@@ -20,6 +20,7 @@ import {
   isChannelType,
   missingRequiredFields,
   normalizeChannel,
+  secretFieldKeys,
   withPreservedSecrets,
   type ChannelConfig,
 } from './channels.ts'
@@ -130,7 +131,15 @@ function candidateOf(raw: unknown, existing: ChannelConfig | undefined = undefin
   const clearKeys = typeof record['clearKeys'] === 'object' && record['clearKeys'] !== null && !Array.isArray(record['clearKeys'])
     ? (record['clearKeys'] as Record<string, unknown>)
     : undefined
-  const clear = clearKeys === undefined ? [] : Object.keys(clearKeys).filter(key => clearKeys[key] === true)
+  // Only a key that really names a secret field of this channel type may be
+  // explicitly cleared. A `clearKeys` entry naming a non-secret (or unknown)
+  // field is ignored: it must never exempt a required field from the check —
+  // e.g. a Telegram `chatId` cannot be bypassed by posting
+  // `clearKeys: { chatId: true }`. Unknown keys are dropped the same way.
+  const secretKeys = secretFieldKeys(channel.type)
+  const clear = clearKeys === undefined
+    ? []
+    : Object.keys(clearKeys).filter(key => clearKeys[key] === true && secretKeys.includes(key))
   // Restore stored secrets first (the renderer never knows them), so a blank
   // required secret field an edit left untouched still passes the check.
   if (existing !== undefined) {

@@ -272,4 +272,36 @@ describe('policy combination', () => {
     expect(decideNotification(input(base))).toBeNull()
     expect(decideNotification(input({ ...base, channel: 'push' }))).not.toBeNull()
   })
+
+  it('lets the push channel fire while the desktop channel is suppressed (push-only)', () => {
+    // Desktop foreground toggle on (default), push toggle off: a focused viewed
+    // session mutes the desktop toast but the push still goes out.
+    const base = {
+      focused: true,
+      activeSessionId: 's1',
+      settings: settings({ pushNotifyForeground: false }),
+    } as const
+    expect(decideNotification(input(base))).toBeNull()
+    expect(decideNotification(input({ ...base, channel: 'push' }))).not.toBeNull()
+    // And the reverse: desktop on, push off → the desktop toast fires, no push.
+    const flipped = {
+      focused: true,
+      activeSessionId: 's1',
+      settings: settings({ notifyForeground: false, pushNotifyForeground: true }),
+    } as const
+    expect(decideNotification(input(flipped))).not.toBeNull()
+    expect(decideNotification(input({ ...flipped, channel: 'push' }))).toBeNull()
+  })
+
+  it('keeps desktop delivery while the push channel is muted in the background', () => {
+    // Push viewed-session toggle off, desktop on: the viewed session in the
+    // background still toasts on desktop but is not pushed.
+    const base = {
+      focused: false,
+      activeSessionId: 's1',
+      settings: settings({ pushNotifyViewedUnfocused: false }),
+    } as const
+    expect(decideNotification(input(base))).not.toBeNull()
+    expect(decideNotification(input({ ...base, channel: 'push' }))).toBeNull()
+  })
 })

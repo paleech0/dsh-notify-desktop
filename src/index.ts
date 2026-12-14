@@ -587,17 +587,30 @@ export function renameSound(id: unknown, raw: unknown): { name: string } | { pro
 export const MAX_BODY_BYTES = 256 * 1024
 
 /**
+ * How reading a request body ended.
+ *
+ * The caller's `done` receives exactly one of these: the full body, or the
+ * failure that stopped the read. `too-large` and `stream-error` are distinct so
+ * the parser can answer each with the right status instead of collapsing both
+ * into one "invalid" answer.
+ */
+export type BodyReadOutcome =
+  | { readonly ok: true; readonly body: string }
+  | { readonly ok: false; readonly problem: 'too-large' | 'stream-error' }
+
+/**
  * Read a request body as UTF-8 text, bounded while streaming.
  *
  * Once the body exceeds {@link MAX_BODY_BYTES} the request is abandoned: the
  * remaining chunks are discarded rather than buffered, and the caller's `done`
- * receives `null` so it can answer a 413. The connection is not destroyed here —
- * the caller still owns the response — but no more data is accumulated.
+ * receives `{ ok: false, problem: 'too-large' }` so it can answer a 413. The
+ * connection is not destroyed here — the caller still owns the response — but no
+ * more data is accumulated. A stream that errors before it ends reports
+ * `'stream-error'`.
  * @param req - the raw request.
- * @param done - called once with the whole body, or `null` when the body was
- *               over the limit or the stream errored before it ended.
+ * @param done - called once with the read outcome.
  */
-function readBody(req: IncomingMessage, done: (body: string | null) => void): void {
+function readBody(req: IncomingMessage, done: (outcome: BodyReadOutcome) => void): void {
   let body = ''
   let overflow = false
   req.setEncoding('utf8')
@@ -610,36 +623,50 @@ function readBody(req: IncomingMessage, done: (body: string | null) => void): vo
     }
   })
   req.on('end', () => {
-    done(overflow ? null : body)
+    done(overflow ? { ok: false, problem: 'too-large' } : { ok: true, body })
   })
   req.on('error', () => {
-    done(null)
+    done({ ok: false, problem: 'stream-error' })
   })
 }
 
 /**
- * Parse a request body's JSON, or answer a 400 and return null.
+ * The outcome of parsing one request body.
  *
- * The push route must not deliver anything for a malformed body — a malformed
- * body previously degraded to an empty notification that still dispatched. The
- * same strict parse gates every route that reads a body.
- * @param body - the body text read by {@link readBody}.
- * @param req - the raw request (for the focus-header check).
- * @param res - the response to answer a refusal on.
- * @returns the parsed value, or null when the request is invalid.
+ * This is the one place the four possible results are told apart: a successful
+ * parse of *any* JSON value (JSON `null` included), a malformed body, a body
+ * over {@link MAX_BODY_BYTES}, and a body whose stream failed. A handler can
+ * therefore never mistake `null` — a legal JSON value — for a parse failure, and
+ * never write a second response after the parser already answered one.
  */
-function parseJsonBody(body: string | null, res: ServerResponse): unknown | null {
-  if (body === null) {
-    res.writeHead(413, { 'content-type': 'application/json; charset=utf-8' })
-    res.end(JSON.stringify({ ok: false, problem: 'too-large' }))
-    return null
+export type BodyParseResult =
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly problem: 'too-large' | 'malformed-json' | 'stream-error' }
+
+/**
+ * Parse a request body's JSON, or answer the refusal and return the failure.
+ *
+ * On any failure this writes exactly one response (413 for an oversized body,
+ * 400 for malformed JSON or a stream error) and returns `{ ok: false }`, so the
+ * caller must stop immediately — the parser owns the response now. On success it
+ * returns `{ ok: true, value }` with `value` being whatever JSON held, `null`
+ * included, and writes nothing; the caller owns the response from there.
+ * @param outcome - the read outcome from {@link readBody}.
+ * @param res - the response to answer a refusal on.
+ * @returns the parse result.
+ */
+export function parseJsonBody(outcome: BodyReadOutcome, res: ServerResponse): BodyParseResult {
+  if (!outcome.ok) {
+    res.writeHead(outcome.problem === 'too-large' ? 413 : 400, { 'content-type': 'application/json; charset=utf-8' })
+    res.end(JSON.stringify({ ok: false, problem: outcome.problem }))
+    return { ok: false, problem: outcome.problem }
   }
   try {
-    return JSON.parse(body)
+    return { ok: true, value: JSON.parse(outcome.body) }
   } catch {
     res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify({ ok: false, problem: 'malformed-json' }))
-    return null
+    return { ok: false, problem: 'malformed-json' }
   }
 }
 
@@ -680,10 +707,11 @@ function handleImportSound(req: IncomingMessage, res: ServerResponse): void {
     res.end()
     return
   }
-  readBody(req, body => {
-    const parsed = parseJsonBody(body, res)
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
     let file = ''
-    if (isObject(parsed) && typeof parsed.file === 'string') file = parsed.file
+    if (isObject(parsed.value) && typeof parsed.value.file === 'string') file = parsed.value.file
     const result = importSound(file)
     note('import sound: ' + ('name' in result ? result.name : result.error))
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
@@ -702,10 +730,11 @@ function handleDeleteSound(req: IncomingMessage, res: ServerResponse): void {
     res.end()
     return
   }
-  readBody(req, body => {
-    const parsed = parseJsonBody(body, res)
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
     let id: unknown = ''
-    if (isObject(parsed)) id = parsed.id
+    if (isObject(parsed.value)) id = parsed.value.id
     const ok = deleteSound(id)
     note('delete sound: ' + String(id) + ' -> ' + String(ok))
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
@@ -723,13 +752,14 @@ function handleRenameSound(req: IncomingMessage, res: ServerResponse): void {
     res.end()
     return
   }
-  readBody(req, body => {
-    const parsed = parseJsonBody(body, res)
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
     let id: unknown = ''
     let name: unknown = ''
-    if (isObject(parsed)) {
-      id = parsed.id
-      name = parsed.name
+    if (isObject(parsed.value)) {
+      id = parsed.value.id
+      name = parsed.value.name
     }
     const result = renameSound(id, name)
     const ok = 'name' in result
@@ -879,24 +909,24 @@ function handleChannels(req: IncomingMessage, res: ServerResponse): void {
     res.end()
     return
   }
-  readBody(req, body => {
-    const parsed = parseJsonBody(body, res)
-    if (parsed === null || !isObject(parsed)) {
-      if (parsed === null) return
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
+    if (!isObject(parsed.value)) {
       res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify({ ok: false, problem: 'malformed-json' }))
       return
     }
-    if (parsed.action === 'delete') {
-      const result = deleteChannel(root, parsed.id)
-      note('delete channel: ' + String(parsed.id) + ' -> ' + String(result.ok))
+    if (parsed.value.action === 'delete') {
+      const result = deleteChannel(root, parsed.value.id)
+      note('delete channel: ' + String(parsed.value.id) + ' -> ' + String(result.ok))
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify(result.ok
         ? { ok: true, channels: result.channels.map(publicChannel) }
         : { ok: false, problem: result.problem }))
       return
     }
-    const result = saveChannel(root, parsed.channel)
+    const result = saveChannel(root, parsed.value.channel)
     note('save channel: ' + (result.ok ? result.channel.id : result.problem))
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify(result.ok
@@ -916,10 +946,10 @@ function handlePush(req: IncomingMessage, res: ServerResponse): void {
     res.end()
     return
   }
-  readBody(req, body => {
-    const parsed = parseJsonBody(body, res)
-    if (parsed === null) return
-    const message = pushMessageOf(parsed)
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
+    const message = pushMessageOf(parsed.value)
     if (message === null) {
       // An invalid request must not deliver anything: a malformed body used to
       // degrade to an empty notification that still dispatched to every channel.
@@ -950,11 +980,23 @@ function handleTestPush(req: IncomingMessage, res: ServerResponse): void {
     res.end()
     return
   }
-  readBody(req, body => {
-    const parsed = parseJsonBody(body, res)
-    if (parsed === null) return
-    let id = ''
-    if (isObject(parsed) && typeof parsed.id === 'string') id = parsed.id
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
+    // The test-push body is `{ id?: string }`. Anything that is not an object,
+    // or carries a non-string id, is invalid — a JSON null or a bare string must
+    // never degrade to "test all enabled channels".
+    if (!isObject(parsed.value)) {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'invalid-body', receipts: [] }))
+      return
+    }
+    if (parsed.value.id !== undefined && typeof parsed.value.id !== 'string') {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'invalid-body', receipts: [] }))
+      return
+    }
+    const id = typeof parsed.value.id === 'string' ? parsed.value.id : ''
     const message = testPushMessage()
     const channels = readChannels(appDataRoot())
     const task = id === ''
@@ -998,25 +1040,25 @@ function handleTextTemplates(req: IncomingMessage, res: ServerResponse): void {
     res.end()
     return
   }
-  readBody(req, body => {
-    const parsed = parseJsonBody(body, res)
-    if (parsed === null || !isObject(parsed)) {
-      if (parsed === null) return
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
+    if (!isObject(parsed.value)) {
       res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify({ ok: false, problem: 'malformed-json' }))
       return
     }
-    if (parsed.action === 'delete') {
-      const result = deleteTextTemplate(root, parsed.scenario, parsed.id)
-      note('delete text: ' + String(parsed.scenario) + ' ' + String(parsed.id) + ' -> ' + String(result.ok))
+    if (parsed.value.action === 'delete') {
+      const result = deleteTextTemplate(root, parsed.value.scenario, parsed.value.id)
+      note('delete text: ' + String(parsed.value.scenario) + ' ' + String(parsed.value.id) + ' -> ' + String(result.ok))
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify(result.ok
         ? { ok: true, library: result.library }
         : { ok: false, problem: result.problem }))
       return
     }
-    const result = saveTextTemplate(root, parsed.scenario, parsed.template, parsed.id)
-    note('save text: ' + String(parsed.scenario) + ' -> ' + (result.ok ? result.template.id : result.problem))
+    const result = saveTextTemplate(root, parsed.value.scenario, parsed.value.template, parsed.value.id)
+    note('save text: ' + String(parsed.value.scenario) + ' -> ' + (result.ok ? result.template.id : result.problem))
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify(result.ok
       ? { ok: true, library: result.library, template: result.template }
@@ -1458,10 +1500,17 @@ function handleSound(req: IncomingMessage, res: ServerResponse): void {
     res.end()
     return
   }
-  readBody(req, body => {
-    const parsed = parseJsonBody(body, res)
-    let sound: unknown = undefined
-    if (isObject(parsed)) sound = parsed.sound
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
+    // The sound body is `{ sound?: string | boolean }`. A JSON null, array or
+    // string is not a usable request; only an object may name a sound.
+    if (!isObject(parsed.value)) {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'invalid-body' }))
+      return
+    }
+    const sound: unknown = parsed.value.sound
     const chosen = hostSoundOf(sound)
     if (chosen.wav !== undefined) {
       playHostSound(chosen)
