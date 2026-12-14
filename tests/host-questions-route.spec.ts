@@ -137,4 +137,24 @@ describe('host question observer → poll route', () => {
     const added = newSince(baseline, poll())
     expect(added[0]?.open).toBe(false)
   })
+
+  it('observes a programmatic CUA approval without a timed wait and keys it by question id', async () => {
+    // DSH programmatic approvals (the CUA / allow-list ask) do not go through a
+    // timed `wait`: the request carries no `wait.callId`, so the record must
+    // fall back to the question-id key. The observer must still classify the
+    // `intent.kind === 'approval'` item and deliver it through the poll route.
+    expect(observer).toBeDefined()
+    const baseline = poll().seq
+    await observer!({
+      questions: [{ id: 'perm', question: 'Allow this command?', intent: { kind: 'approval' } }],
+      agent: { id: 'sess-approval' },
+    }, () => Promise.resolve('answer'))
+    const added = newSince(baseline, poll())
+    expect(added).toHaveLength(1)
+    expect(added[0]?.kind).toBe('approval')
+    expect(added[0]?.sessionId).toBe('sess-approval')
+    expect(added[0]?.key).toBe('q:perm')
+    // The waterfall settled (answered), so the record is closed for the poller.
+    expect(added[0]?.open).toBe(false)
+  })
 })

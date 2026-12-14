@@ -187,14 +187,19 @@ describe('handleHostToast — UTF-8 chunk boundary', () => {
     expect(xml).not.toContain('\uFFFD')
   })
 
-  it('still rejects a malformed body when the split mangling is absent (no false green)', async () => {
-    // With `sound:false` the handler still parses the JSON; a body that is only
-    // valid once fully reassembled must parse (this is the same split, but the
-    // assertion is on the status rather than the spawn env).
-    const body = JSON.stringify({ title: '中文', sound: false })
+  it('rejects a malformed body split mid-character with one 400 and no toast', async () => {
+    // The previous test with this name used `JSON.stringify(...)`, which is
+    // valid JSON and gets 204 — so it was really repeating the success path.
+    // A genuinely unterminated body (truncated mid-string, still split inside
+    // the 中 sequence) must be rejected: one 400, no spawn, no toast. This is
+    // the negative half of the decode contract: reassembly must not mask a
+    // malformed body.
+    const body = '{"title":"中'
     const [first, second] = splitInsideChinese(body)
     const res = await driveChunked(routes, HOST_TOAST_ROUTE, [first, second])
-    expect(res.status).toBe(204)
+    expect(res.status).toBe(400)
+    expect(res.ended).toBe(true)
+    expect(vi.mocked(spawn)).not.toHaveBeenCalled()
   })
 })
 

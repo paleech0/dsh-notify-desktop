@@ -342,6 +342,39 @@ describe('test-push route — no accidental test-all', () => {
       globalThis.fetch = originalFetch
     }
   })
+
+  it('tests a specified disabled channel by id, independent of test-all', async () => {
+    // The user picks a disabled channel to verify it before switching it on; the
+    // single-id test must reach it even though test-all (above) excludes it.
+    // This is a separate semantics: test-all = enabled-only, single-id = the
+    // one channel the user named.
+    const { status: saved, payload: savedPayload } = await post(routes, CHANNELS_ROUTE, JSON.stringify({
+      action: 'save',
+      channel: { type: 'slack', enabled: false, label: 'off', fields: { url: 'https://hooks.slack/off' }, scenarios: [] },
+    }))
+    expect(saved).toBe(200)
+    const disabledId = (savedPayload as { channel?: { id?: string } })?.channel?.id ?? ''
+    expect(disabledId).not.toBe('')
+
+    const seen: string[] = []
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = (async (url: unknown) => {
+      seen.push(String(url))
+      return { status: 200, text: async () => 'ok' }
+    }) as unknown as typeof fetch
+    try {
+      const { status, payload } = await post(routes, TEST_PUSH_ROUTE, JSON.stringify({ id: disabledId }))
+      expect(status).toBe(200)
+      const receipts = (payload as { receipts?: Array<{ id?: string; ok?: boolean }> }).receipts ?? []
+      expect(receipts).toHaveLength(1)
+      expect(receipts[0]?.id).toBe(disabledId)
+      expect(receipts[0]?.ok).toBe(true)
+      expect(seen).toHaveLength(1)
+      expect(seen[0]).toContain('hooks.slack/off')
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
 })
 
 describe('every body route answers exactly once', () => {
