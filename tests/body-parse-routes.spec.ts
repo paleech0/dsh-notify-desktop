@@ -12,6 +12,7 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { apply, type BodyParseResult, type BodyReadOutcome, parseJsonBody } from '../src/index.ts'
@@ -51,12 +52,12 @@ function fakeRequest(method: string, body: string | null, error = false): Incomi
   // implemented" asynchronously after 'end'). It flows on its own once the
   // handler attaches a `data` listener, so no manual emit is needed.
   const stream = error
-    ? new (require('node:stream').Readable)({
+    ? new Readable({
       read() {
         this.destroy(new Error('stream failed'))
       },
     })
-    : require('node:stream').Readable.from([body ?? ''])
+    : Readable.from([body ?? ''])
   const req = stream as IncomingMessage
   req.method = method
   req.headers = { [FOCUS_HEADER]: '1' }

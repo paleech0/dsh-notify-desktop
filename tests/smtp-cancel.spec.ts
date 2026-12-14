@@ -12,7 +12,7 @@
  * no real certificate, no internet, no port that happens to be closed.
  */
 import { EventEmitter } from 'node:events'
-import { createServer, type Server, type Socket } from 'node:net'
+import { connect as netConnect, createServer, type Server, type Socket } from 'node:net'
 import { connect as tlsConnect } from 'node:tls'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { sendToChannel } from '../src/channel-send.ts'
@@ -286,9 +286,7 @@ describe('SMTP cancellation during the STARTTLS upgrade', () => {
     // the handshake, so the only way the delivery can end is the timeout
     // destroying the plain and secure sockets.
     const plainFactory = (plan: { host: string; port: number }): Socket => {
-      const socket = tlsConnect !== undefined
-        ? require('node:net').connect({ host: plan.host, port: plan.port }) as Socket
-        : (undefined as never)
+      const socket = netConnect({ host: plan.host, port: plan.port }) as Socket
       plain = socket
       return socket
     }
@@ -316,7 +314,7 @@ describe('SMTP cancellation during the STARTTLS upgrade', () => {
 
   it('rejects a STARTTLS handshake that errors, destroying both sockets', async () => {
     const plainFactory = (plan: { host: string; port: number }): Socket => {
-      const socket = require('node:net').connect({ host: plan.host, port: plan.port }) as Socket
+      const socket = netConnect({ host: plan.host, port: plan.port }) as Socket
       plain = socket
       return socket
     }
@@ -357,7 +355,7 @@ describe('SMTP cancellation during the STARTTLS upgrade', () => {
     // must stay pending until the timeout destroys it, and the receipt must be a
     // timeout — never a spurious "TLS handshake aborted" or a success.
     const plainFactory = (plan: { host: string; port: number }): Socket => {
-      const socket = require('node:net').connect({ host: plan.host, port: plan.port }) as Socket
+      const socket = netConnect({ host: plan.host, port: plan.port }) as Socket
       plain = socket
       return socket
     }
@@ -383,7 +381,7 @@ describe('normal STARTTLS flow still completes', () => {
     const harness = await startSmtpServer(true)
     try {
       const plainFactory = (plan: { host: string; port: number }): Socket => {
-        const socket = require('node:net').connect({ host: plan.host, port: plan.port }) as Socket
+        const socket = netConnect({ host: plan.host, port: plan.port }) as Socket
         return socket
       }
       const tlsFactory = (): Socket => speakingSecureSocket(commands)
