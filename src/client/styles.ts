@@ -9,631 +9,479 @@ export const STYLE_ID = 'dsh-notify-desktop-style'
 /** The section's stylesheet text. */
 export const cssText = `
 .dsh_notify_section {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  /* Option A: follow the DSH theme font (the user's own text-font setting). */
+  --notify-line: var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.24));
+  --notify-edge: var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l4, var(--notify-line)));
+  --notify-hover: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.1));
+  --notify-fg: var(--dsw-alias-label-primary, CanvasText);
+  --notify-muted: var(--dsw-alias-label-secondary, color-mix(in srgb, currentColor 76%, transparent));
+  --notify-fill: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2, Canvas));
+  --notify-strong: var(--dsw-alias-brand-primary, var(--notify-fg));
+  --notify-invert: var(--dsw-alias-label-primary-foreground, Canvas);
+  --notify-focus: var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, Highlight));
+  --notify-danger: color-mix(in srgb, var(--dsw-alias-state-error-primary, #d33) 76%, var(--notify-fg));
+  --notify-code: var(--ds-font-family-code, "Cascadia Mono", Consolas, "Noto Sans SC", monospace);
+  --notify-radius: var(--dsw-radius-sm, 8px);
+  container-type: inline-size;
+  container-name: notify;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 0;
+  color: var(--notify-fg);
   font-family: var(--dsw-font-family, inherit);
-}
-.dsh_notify_card {
-  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.24));
-  border-radius: 10px;
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.dsh_notify_cardTitle { font-weight: 600; font-size: 13px; }
-.dsh_notify_cardDesc { font-size: 12px; opacity: 0.78; line-height: 1.55; }
-/*
- * Card header: title and description on the left, the plugin's own language
- * switch on the right. It wraps instead of squeezing the title on a narrow
- * settings panel.
- */
-.dsh_notify_cardHead {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.dsh_notify_cardHeadText { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 220px; }
-.dsh_notify_langSwitch {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 999px;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
-  background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.06));
-  flex: 0 0 auto;
-}
-.dsh_notify_langOption {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 11px;
-  line-height: 1.4;
-  padding: 3px 9px;
-  border-radius: 999px;
-  cursor: pointer;
-  opacity: 0.7;
-  white-space: nowrap;
-}
-.dsh_notify_langOption:hover { opacity: 1; background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.14)); }
-.dsh_notify_langOption[aria-pressed='true'] {
-  opacity: 1;
-  font-weight: 600;
-  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.18));
-  box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.32));
-}
-.dsh_notify_row { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; }
-.dsh_notify_row input[type='checkbox'] { margin-top: 2px; }
-.dsh_notify_rowText { display: flex; flex-direction: column; gap: 2px; }
-.dsh_notify_rowText > .dsh_notify_row { margin-top: 6px; }
-/* Only the checkbox and this label toggle a row; the rest of the row does not. */
-.dsh_notify_rowLabel { cursor: pointer; }
-.dsh_notify_error { color: #e5484d; font-size: 12px; line-height: 1.5; }
-.dsh_notify_note { color: #3dd68c; font-size: 12px; line-height: 1.5; }
-/* A missing optional dependency: readable, but unmistakably not a success note. */
-.dsh_notify_warn {
-  color: #f5a524;
-  font-size: 12px;
-  line-height: 1.55;
-  margin-top: 6px;
-  padding-left: 8px;
-  border-left: 2px solid rgba(245, 165, 36, 0.45);
-}
-.dsh_notify_warnHint { opacity: 0.85; margin-top: 2px; }
-/*
- * The reminder block: a label column, then the controls. Both rows share the
- * column so the delay box and the style box line up, and both controls are one
- * style — the user read the old 11px dim select as a different kind of control.
- */
-.dsh_notify_remindBlock { display: flex; flex-direction: column; gap: 9px; padding: 4px 0 2px; }
-.dsh_notify_remindRow {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-}
-.dsh_notify_remindLabel { opacity: 0.9; }
-.dsh_notify_remindControl {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-.dsh_notify_remindHint { font-size: 12.5px; opacity: 0.82; line-height: 1.5; }
-.dsh_notify_remindDesc {
-  font-size: 12px;
-  opacity: 0.74;
-  line-height: 1.55;
-  padding-left: 74px;
-}
-/* The numeric field's box style. */
-.dsh_notify_number {
-  font: inherit;
-  font-size: 13px;
-  color: inherit;
-  background: transparent;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.3));
-  border-radius: 8px;
-  padding: 4px 8px;
-  height: 30px;
-  box-sizing: border-box;
-  width: 72px;
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
-}
-.dsh_notify_number:focus {
-  outline: none;
-  border-color: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.55));
-}
-.dsh_notify_number:disabled { opacity: 0.5; cursor: default; }
-/*
- * The reminder style popover: the shared picker, opened to the left because the
- * control sits in a narrow column. A native <select> is not used — the 0.3.0
- * shell paints its popup with invisible options (also on DSH's own read-aloud
- * picker). The active option keeps the shared .is-selected colour and carries a
- * check mark, so the selection is visible without opening the panel.
- */
-.dsh_notify_remindPicker { display: flex; }
-.dsh_notify_remindPanel { right: auto; left: 0; width: 190px; }
-.dsh_notify_remindOption { display: flex; align-items: center; gap: 8px; }
-.dsh_notify_remindCheck { flex: 0 0 12px; font-size: 12px; color: var(--dsw-alias-brand-primary, #6b8afd); }
-.dsh_notify_remindOptionLabel { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Inline rename field: sits where the row's name sits, so the list does not jump. */
-.dsh_notify_renameInput {
-  flex: 1 1 auto;
-  min-width: 0;
-  font: inherit;
-  font-size: 12.5px;
-  color: inherit;
-  background: transparent;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.3));
-  border-radius: 8px;
-  padding: 4px 8px;
-}
-.dsh_notify_renameInput:focus {
-  outline: none;
-  border-color: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.55));
-  background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.06));
-}
-.dsh_notify_cacheText { flex: 1 1 auto; font-size: 12px; opacity: 0.8; font-variant-numeric: tabular-nums; }
-.dsh_notify_rowDesc { font-size: 12px; opacity: 0.74; line-height: 1.55; }
-.dsh_notify_rowPrefix { font-size: 11px; opacity: 0.62; }
-.dsh_notify_button {
-  align-self: flex-start;
-  padding: 6px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.3));
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.35;
-}
-.dsh_notify_button:hover { background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.12)); }
-
-/*
- * Card 1: the test button sits directly under the master switch, then the
- * delivery modes as one radio row each.
- */
-.dsh_notify_testBlock { display: flex; flex-direction: column; gap: 4px; padding-left: 0; }
-.dsh_notify_modeBlock { display: flex; flex-direction: column; gap: 6px; }
-.dsh_notify_modeLabel { font-weight: 600; font-size: 13px; }
-.dsh_notify_modeRow { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; }
-.dsh_notify_modeRow input[type='radio'] { margin-top: 3px; }
-.dsh_notify_modeText { display: flex; flex-direction: column; gap: 2px; }
-
-
-/*
- * Card 2: one row per situation — name, sound picker, text picker, preview.
- * The pickers shrink to 118px here so the three controls and the preview fit
- * the settings panel on one line.
- */
-.dsh_notify_scenarios { display: flex; flex-direction: column; }
-.dsh_notify_card .dsh_notify_scenarioRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 118px auto 118px 64px;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 0;
-  min-height: 38px;
-}
-.dsh_notify_card .dsh_notify_scenarioRow + .dsh_notify_scenarioRow {
-  border-top: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.16));
-}
-.dsh_notify_scenarioName { font-size: 13px; line-height: 1.4; }
-.dsh_notify_card .dsh_notify_scenarioRow .dsh_notify_pickerTrigger {
-  width: 118px;
-  min-width: 118px;
-  max-width: 118px;
-}
-.dsh_notify_card .dsh_notify_scenarioPreview {
-  width: 64px;
-  height: 30px;
-  padding: 0;
-  font-size: 12px;
-  line-height: 28px;
-  text-align: center;
-  align-self: center;
-}
-
-/* The two collapsible libraries. */
-.dsh_notify_card .dsh_notify_collapse {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 10px;
-  margin-top: 2px;
-  border-top: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.16));
-}
-.dsh_notify_collapseHeader {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  align-self: flex-start;
-}
-.dsh_notify_collapseLabel { font-weight: 600; font-size: 13px; }
-.dsh_notify_collapseCount { font-size: 12px; opacity: 0.6; }
-.dsh_notify_collapseBody { display: flex; flex-direction: column; gap: 8px; padding-left: 16px; }
-.dsh_notify_cacheBlock {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 10px;
-  margin-top: 4px;
-  border-top: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.16));
-}
-.dsh_notify_card .dsh_notify_soundLabel { font-size: 13px; line-height: 1.4; }
-.dsh_notify_card .dsh_notify_customControls { display: flex; align-items: center; gap: 8px; }
-.dsh_notify_card .dsh_notify_customControls .dsh_notify_button {
-  height: 28px;
-  padding: 0 10px;
-  font-size: 12px;
-  white-space: nowrap;
-  flex: 0 0 auto;
-}
-/* The imported-sound and saved-text lists: one quiet row per entry. */
-.dsh_notify_soundList {
-  list-style: none;
-  margin: 2px 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 210px;
-  overflow-y: auto;
-}
-/*
- * One imported sound: the name and the size on the first line, its two actions
- * on a second line. A single line cannot hold a long file name next to both
- * buttons without the buttons collapsing into a full-width block.
- */
-.dsh_notify_card .dsh_notify_soundItem {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
-  border-radius: 7px;
-  font-size: 12px;
-  border: 1px solid transparent;
-}
-.dsh_notify_card .dsh_notify_soundItem:hover {
-  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.1));
-  border-color: var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.2));
-}
-.dsh_notify_soundItemMain {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  min-width: 0;
-}
-.dsh_notify_soundItemName {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12.5px;
-  line-height: 1.45;
-}
-.dsh_notify_soundItemSize {
-  flex: 0 0 auto;
-  font-size: 11px;
-  opacity: 0.6;
-  font-variant-numeric: tabular-nums;
-}
-.dsh_notify_soundItemActions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.dsh_notify_soundItemActions .dsh_notify_iconButton { flex: 0 0 auto; }
-.dsh_notify_card .dsh_notify_iconButton {
-  height: 24px;
-  padding: 0 8px;
-  font-size: 11px;
-  line-height: 22px;
-  border-radius: 6px;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  opacity: 0.75;
-}
-.dsh_notify_card .dsh_notify_iconButton:hover { opacity: 1; background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.12)); }
-
-/* Delete is the one destructive action on the page: red, and confirmed inline. */
-.dsh_notify_card .dsh_notify_iconButton.dsh_notify_danger { color: #e5484d; border-color: rgba(229, 72, 77, 0.4); opacity: 0.9; }
-.dsh_notify_card .dsh_notify_iconButton.dsh_notify_danger:hover { background: rgba(229, 72, 77, 0.12); opacity: 1; }
-.dsh_notify_button.dsh_notify_dangerButton { color: #e5484d; border-color: rgba(229, 72, 77, 0.55); }
-.dsh_notify_button.dsh_notify_dangerButton:hover { background: rgba(229, 72, 77, 0.12); }
-.dsh_notify_confirm {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 7px;
-  border: 1px solid rgba(229, 72, 77, 0.35);
-  background: rgba(229, 72, 77, 0.08);
-  font-size: 12px;
   line-height: 1.5;
 }
-.dsh_notify_confirm .dsh_notify_button { height: 26px; padding: 0 10px; font-size: 12px; }
-
-/*
- * The two-level pickers: the trigger keeps the old select's footprint, the
- * panel floats above the card with the section headers as level one.
- */
-.dsh_notify_picker { position: relative; display: flex; }
-.dsh_notify_card .dsh_notify_pickerTrigger {
-  width: 148px;
-  height: 30px;
+.dsh_notify_section *, .dsh_notify_section *::before, .dsh_notify_section *::after {
+  box-sizing: border-box;
+}
+.dsh_notify_section :where(button, input, textarea) {
   margin: 0;
-  padding: 0 10px;
+  padding: 0;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  caret-color: var(--notify-focus);
+}
+.dsh_notify_section button { cursor: pointer; }
+.dsh_notify_section :disabled { cursor: default; opacity: 0.48; }
+.dsh_notify_section :focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--notify-focus);
+  outline-offset: 2px;
+}
+.dsh_notify_section h2, .dsh_notify_section h3 {
+  margin: 0;
+  color: inherit;
+  font-weight: 500;
+}
+.dsh_notify_section h2 { font-size: 18px; line-height: 28px; }
+.dsh_notify_section h3 { font-size: 13px; line-height: 22px; }
+.dsh_notify_header, .dsh_notify_groupHead, .dsh_notify_generalRow, .dsh_notify_rule {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 14px;
+}
+.dsh_notify_header, .dsh_notify_groupHead { flex-wrap: wrap; gap: 6px 12px; }
+.dsh_notify_header { margin-bottom: 16px; }
+.dsh_notify_groupHead, .dsh_notify_section > h3 { margin: 22px 0 8px; }
+.dsh_notify_group {
+  min-width: 0;
+  padding: 0 16px;
+  border: 1px solid var(--notify-edge);
+  border-radius: var(--dsw-radius-lg, 16px);
+  background: var(--notify-fill);
+}
+.dsh_notify_group > * + * { border-top: 1px solid var(--notify-line); }
+.dsh_notify_general { padding: 12px 0; }
+.dsh_notify_generalRow > label { cursor: pointer; }
+.dsh_notify_general .dsh_notify_rowDesc { margin-top: 3px; }
+.dsh_notify_rowDesc, .dsh_notify_cacheText, .dsh_notify_warnHint {
   font-size: 12px;
-  border-radius: 8px;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
-  background-color: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.08));
-  color: inherit;
+  line-height: 1.55;
+  opacity: 0.76;
+  overflow-wrap: anywhere;
+}
+.dsh_notify_delivery { padding: 10px 0; }
+.dsh_notify_button, .dsh_notify_iconButton, .dsh_notify_chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: var(--notify-radius);
+  min-height: 30px;
+  padding: 4px 11px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.dsh_notify_button { border: 1px solid var(--notify-edge); }
+.dsh_notify_test { margin-inline-start: auto; }
+.dsh_notify_button:enabled:hover, .dsh_notify_iconButton:enabled:hover,
+.dsh_notify_chip:enabled:hover { background: var(--notify-hover); }
+.dsh_notify_button:enabled:active { background: var(--dsw-alias-interactive-bg-active, var(--notify-hover)); }
+
+/* DSH's 36 by 20 switch, with native checkbox activation and focus. */
+.dsh_notify_switch {
+  appearance: none;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 20px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.32));
   cursor: pointer;
+}
+.dsh_notify_switch, .dsh_notify_switch::before { corner-shape: round; }
+.dsh_notify_switch::before {
+  content: '';
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--dsw-alias-switch-thumb, white);
+  transition: transform 120ms ease;
+}
+.dsh_notify_switch:checked { background: var(--notify-strong); }
+.dsh_notify_switch:checked::before {
+  transform: translateX(16px);
+  background: var(--notify-invert);
+}
+.dsh_notify_segments {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 3px;
+  border-radius: calc(var(--notify-radius) + 2px);
+  background: var(--notify-hover);
+  font-size: 13px;
+}
+.dsh_notify_langSwitch { font-size: 12px; }
+.dsh_notify_langOption, .dsh_notify_mode span {
+  display: block;
+  min-width: 0;
+  text-align: center;
+  padding: 4px 12px;
+  line-height: 20px;
+  border-radius: var(--notify-radius);
+  color: var(--notify-muted);
+}
+.dsh_notify_langOption { padding: 3px 10px; }
+.dsh_notify_mode { position: relative; flex: auto; }
+.dsh_notify_mode input {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.dsh_notify_mode input:disabled { opacity: 0; }
+.dsh_notify_mode input:disabled + span { opacity: 0.48; }
+.dsh_notify_mode input:focus-visible + span { outline: 2px solid var(--notify-focus); outline-offset: 1px; }
+.dsh_notify_langOption:hover, .dsh_notify_mode input:enabled:hover + span { color: var(--notify-fg); }
+.dsh_notify_langOption[aria-pressed='true'], .dsh_notify_mode input:checked + span {
+  color: var(--notify-fg);
+  background: var(--dsw-alias-button-elevated-fill, var(--notify-fill));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  font-weight: 500;
+}
+
+/* The disclosure and the switch are separate targets. */
+.dsh_notify_scenarioRow, .dsh_notify_collapse { min-width: 0; }
+.dsh_notify_ruleHeader, .dsh_notify_collapseHeader, .dsh_notify_pickerHeader {
+  display: flex;
+  align-items: center;
   text-align: left;
-  transition: border-color 120ms ease, background-color 120ms ease;
+  gap: 10px;
+  min-width: 0;
+  min-height: 44px;
+  padding-block: 8px;
+  border-radius: 5px;
 }
-.dsh_notify_card .dsh_notify_pickerTrigger:hover {
-  border-color: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.45));
-  background-color: var(--dsw-alias-bg-layer-3, rgba(127, 127, 127, 0.14));
-}
-.dsh_notify_card .dsh_notify_pickerTrigger:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary, rgba(77, 107, 254, 0.6));
-  outline-offset: 1px;
-}
-.dsh_notify_pickerValue { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dsh_notify_pickerCaret {
-  flex: 0 0 auto;
+.dsh_notify_ruleHeader { flex: 1; }
+.dsh_notify_collapseHeader { width: 100%; }
+.dsh_notify_pickerCaretSmall, .dsh_notify_pickerCaret {
+  display: inline-block;
+  flex: 0 0 7px;
   width: 7px;
   height: 7px;
-  margin-top: -3px;
-  border-right: 1.6px solid currentColor;
-  border-bottom: 1.6px solid currentColor;
-  transform: rotate(45deg);
-  opacity: 0.6;
+  margin-inline: 2px 4px;
+  border: solid var(--notify-muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  transition: transform 140ms ease;
+}
+.dsh_notify_pickerCaret, .dsh_notify_pickerCaretSmall[data-open='true'] {
+  transform: translateY(-2px) rotate(45deg);
+}
+.dsh_notify_ruleHeader:hover .dsh_notify_pickerCaretSmall,
+.dsh_notify_collapseHeader:hover .dsh_notify_pickerCaretSmall { border-color: var(--notify-fg); }
+.dsh_notify_ruleHeader:hover .dsh_notify_scenarioName, .dsh_notify_collapseHeader:hover .dsh_notify_collapseLabel {
+  text-decoration: underline;
+  text-decoration-color: var(--notify-edge);
+  text-underline-offset: 4px;
+}
+.dsh_notify_scenarioName, .dsh_notify_collapseLabel { overflow-wrap: anywhere; }
+.dsh_notify_summary, .dsh_notify_collapseCount, .dsh_notify_pickerCount {
+  margin-inline-start: auto;
+  color: var(--notify-muted);
+  font-size: 12px;
+}
+.dsh_notify_summary, .dsh_notify_pickerValue, .dsh_notify_soundItemName, .dsh_notify_textItemBody {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dsh_notify_summary { max-width: 48%; }
+.dsh_notify_details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 0 0 16px 23px;
+}
+.dsh_notify_choices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+.dsh_notify_field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--notify-muted);
+  font-size: 12px;
+}
+.dsh_notify_scenarioPreview { min-height: 32px; }
+.dsh_notify_completionOptions {
+  display: grid;
+  gap: 12px;
+  padding-top: 4px;
+  font-size: 13px;
+  color: var(--notify-muted);
+}
+.dsh_notify_completionOptions .dsh_notify_rowDesc { margin-top: 3px; }
+.dsh_notify_completionOptions:has(:disabled) label { cursor: default; opacity: 0.6; }
+.dsh_notify_remindBlock { display: grid; gap: 10px; }
+.dsh_notify_remindRow {
+  display: grid;
+  grid-template-columns: minmax(100px, 29%) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.dsh_notify_duration { display: flex; align-items: center; gap: 8px; }
+.dsh_notify_number, .dsh_notify_renameInput, .dsh_notify_textInput, .dsh_notify_textArea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 9px;
+  border-radius: var(--notify-radius);
+  border: 1px solid var(--notify-edge);
+  font-size: 13px;
+  background: var(--notify-fill);
+}
+.dsh_notify_number { width: 76px; }
+.dsh_notify_remindPicker { max-width: 190px; }
+.dsh_notify_remindPanel .dsh_notify_remindOption { min-height: 32px; }
+
+/* Device-independent in-page pickers. */
+.dsh_notify_picker { position: relative; min-width: 0; color: var(--notify-fg); font-size: 13px; }
+.dsh_notify_pickerTrigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 32px;
+  gap: 8px;
+  padding: 0 9px;
+  border-radius: var(--notify-radius);
+  border: 1px solid var(--notify-edge);
+}
+.dsh_notify_pickerTrigger:enabled:hover, .dsh_notify_pickerTrigger[aria-expanded='true'] {
+  background: var(--notify-hover);
 }
 .dsh_notify_pickerPanel {
   position: absolute;
-  z-index: 40;
-  top: calc(100% + 6px);
-  right: 0;
-  width: 240px;
-  max-height: 330px;
+  z-index: 5;
+  top: calc(100% + 4px);
+  width: max(100%, min(212px, 84cqi));
+  max-height: 240px;
   overflow-y: auto;
-  padding: 6px;
-  border-radius: 10px;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
-  background: var(--dsw-alias-bg-layer-1, #1b1d22);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dsw-alias-scrollbar-bg-l2, var(--notify-edge)) transparent;
+  padding: 5px;
+  border-radius: var(--dsw-radius-md, 12px);
+  background: var(--dsw-alias-bg-layer-3, var(--notify-fill));
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
 }
-.dsh_notify_card .dsh_notify_pickerHeader {
+.dsh_notify_pickerPanel[data-side='above'] { top: auto; bottom: calc(100% + 4px); }
+.dsh_notify_pickerHeader, .dsh_notify_pickerHeaderStatic, .dsh_notify_pickerOption {
   width: 100%;
-  height: 28px;
-  padding: 0 8px;
-  display: flex;
+  min-height: 30px;
   align-items: center;
-  gap: 8px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: inherit;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-.dsh_notify_card .dsh_notify_pickerHeader:hover { background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.12)); }
-/* The text picker's two headers are plain labels, not expanders. */
-.dsh_notify_card .dsh_notify_pickerHeaderStatic { cursor: default; }
-.dsh_notify_card .dsh_notify_pickerHeaderStatic:hover { background: transparent; }
-.dsh_notify_pickerHeaderLabel { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dsh_notify_pickerCount { opacity: 0.62; font-variant-numeric: tabular-nums; }
-.dsh_notify_pickerCaretSmall {
-  flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(-45deg);
-  opacity: 0.65;
-  transition: transform 120ms ease;
-}
-.dsh_notify_pickerCaretSmall[data-open='true'] { transform: rotate(45deg); }
-.dsh_notify_pickerList {
-  list-style: none;
-  margin: 2px 0 4px;
-  padding: 0 0 0 12px;
   display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.dsh_notify_card .dsh_notify_pickerOption {
-  width: 100%;
-  height: 26px;
-  padding: 0 8px;
-  border: 0;
+  padding: 5px 8px;
+  gap: 8px;
   border-radius: 6px;
-  background: transparent;
-  color: inherit;
+  overflow-wrap: anywhere;
+}
+.dsh_notify_pickerHeaderStatic {
   font-size: 12px;
-  text-align: left;
-  cursor: pointer;
+  color: var(--notify-muted);
+  margin-top: 4px;
+}
+.dsh_notify_pickerHeaderLabel { min-width: 0; }
+.dsh_notify_pickerOption { text-align: start; justify-content: space-between; }
+.dsh_notify_optionText {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.dsh_notify_card .dsh_notify_pickerOption:hover { background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.14)); }
-.dsh_notify_card .dsh_notify_pickerOption.is-selected {
-  color: var(--dsw-alias-brand-primary, #6b8afd);
-  font-weight: 600;
+.dsh_notify_pickerOption:hover, .dsh_notify_pickerHeader:hover { background: var(--notify-hover); }
+.dsh_notify_pickerOption[aria-selected='true'] {
+  background: var(--dsw-alias-interactive-bg-active, var(--notify-hover));
+  font-weight: 500;
 }
-.dsh_notify_pickerEmpty { padding: 2px 8px 8px 20px; font-size: 12px; opacity: 0.68; }
-.dsh_notify_textPanel { width: 230px; }
-
-/* The saved-text manager and its inline editor. */
-.dsh_notify_textManager { display: flex; flex-direction: column; gap: 2px; }
-/* One situation: a single compact header row (name + count + New text), then
-   its saved rows and, while open, the inline editor. */
-.dsh_notify_textGroup {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 6px 0;
-  border-top: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.12));
+.dsh_notify_pickerOption[aria-selected='true']::after {
+  content: '';
+  display: block;
+  flex: 0 0 6px;
+  height: 11px;
+  margin-inline: 4px;
+  transform: translateY(-1px) rotate(45deg);
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
 }
-.dsh_notify_textGroup:first-child { border-top: 0; padding-top: 0; }
-.dsh_notify_textGroupHeader { display: flex; align-items: center; gap: 8px; min-height: 24px; }
-.dsh_notify_textGroupName { font-size: 13px; font-weight: 600; line-height: 20px; }
-.dsh_notify_textGroupCount { font-size: 11px; opacity: 0.62; font-variant-numeric: tabular-nums; }
-.dsh_notify_card .dsh_notify_textGroupAdd {
-  margin-left: auto;
-  height: 24px;
-  padding: 0 10px;
-  font-size: 11px;
-  line-height: 22px;
-  align-self: center;
-}
-.dsh_notify_textList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.dsh_notify_card .dsh_notify_textItem {
-  display: grid;
-  grid-template-columns: 110px minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 8px;
-  border-radius: 7px;
+.dsh_notify_pickerEmpty {
+  padding: 4px 8px 8px;
   font-size: 12px;
-  line-height: 20px;
-  border: 1px solid transparent;
+  line-height: 1.55;
+  color: var(--notify-muted);
 }
-.dsh_notify_card .dsh_notify_textItem:hover {
-  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.1));
-  border-color: var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.2));
-}
-.dsh_notify_textItemName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.dsh_notify_textItemBody { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.78; }
-.dsh_notify_editor {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  border-radius: 8px;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
-  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.06));
-}
-.dsh_notify_editorRow { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 8px; }
-.dsh_notify_editorLabel { font-size: 12px; opacity: 0.82; }
-.dsh_notify_editorCount {
-  font-family: var(--ds-font-family-code, "Cascadia Mono", Consolas, "Noto Sans SC", monospace);
-  font-size: 11px;
-  opacity: 0.6;
-  font-variant-numeric: tabular-nums;
-}
-.dsh_notify_textInput {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 28px;
+.dsh_notify_pickerList, .dsh_notify_soundList, .dsh_notify_textList {
   margin: 0;
-  padding: 0 8px;
-  font-size: 12px;
-  border-radius: 7px;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.3));
-  background: transparent;
-  color: inherit;
+  padding: 0;
+  list-style: none;
 }
-/* The template fields are half-mono: placeholders line up and braces read clearly. */
-.dsh_notify_card .dsh_notify_mono,
-.dsh_notify_textInput.dsh_notify_mono {
-  font-family: var(--ds-font-family-code, "Cascadia Mono", Consolas, "Noto Sans SC", monospace);
-  font-variant-numeric: tabular-nums;
-}
-.dsh_notify_textArea {
-  min-width: 0;
-  padding: 6px 8px;
-  font-size: 12px;
-  font-family: inherit;
-  border-radius: 7px;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.3));
-  background: transparent;
-  color: inherit;
-  resize: vertical;
-}
-/* The placeholder list: a chip per token and its explanation, aligned in two columns. */
-.dsh_notify_editorPlaceholders { display: flex; flex-direction: column; gap: 6px; }
-.dsh_notify_placeholderHints {
+.dsh_notify_pickerList { padding-left: 12px; }
+
+/* Local sound and template libraries. */
+.dsh_notify_collapseBody, .dsh_notify_cacheBlock, .dsh_notify_editor,
+.dsh_notify_textManager, .dsh_notify_editorPlaceholders {
   display: grid;
-  grid-template-columns: 74px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.dsh_notify_collapseBody { padding: 4px 0 16px; }
+.dsh_notify_cacheBlock { border-top: 1px solid var(--notify-line); padding-top: 12px; }
+.dsh_notify_customControls, .dsh_notify_textGroupHeader, .dsh_notify_editorActions,
+.dsh_notify_soundItemMain, .dsh_notify_soundItemActions, .dsh_notify_confirm {
+  display: flex;
   align-items: center;
-  gap: 4px 10px;
-  padding: 8px 10px;
-  border-radius: 7px;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.2));
-  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.05));
+  gap: 6px 10px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
-.dsh_notify_placeholderHint { display: contents; }
-.dsh_notify_placeholderHint .dsh_notify_chip { justify-self: start; }
-.dsh_notify_placeholderHintText { font-size: 11px; line-height: 1.55; opacity: 0.7; }
-.dsh_notify_chip {
-  padding: 2px 8px;
-  font-family: var(--ds-font-family-code, "Cascadia Mono", Consolas, "Noto Sans SC", monospace);
-  font-size: 11px;
-  border-radius: 999px;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.3));
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
+.dsh_notify_customControls .dsh_notify_button, .dsh_notify_textGroupAdd { margin-left: auto; }
+.dsh_notify_soundLabel, .dsh_notify_textGroupName, .dsh_notify_textItemName { font-weight: 500; }
+.dsh_notify_soundItem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding-block: 8px;
 }
-.dsh_notify_chip:hover { background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.12)); }
-.dsh_notify_editorPreview {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 8px 10px;
-  border-radius: 7px;
-  border: 1px dashed var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.3));
+.dsh_notify_soundItem + .dsh_notify_soundItem,
+.dsh_notify_textGroup + .dsh_notify_textGroup { border-top: 1px solid var(--notify-line); }
+.dsh_notify_soundItemMain { flex-wrap: nowrap; }
+.dsh_notify_soundItemActions { margin-inline-start: -7px; gap: 2px; }
+.dsh_notify_soundItemSize, .dsh_notify_textGroupCount, .dsh_notify_editorCount {
+  flex: none;
+  color: var(--notify-muted);
+  font-size: 12px;
 }
-.dsh_notify_previewTitle { font-size: 13px; font-weight: 600; }
-.dsh_notify_previewBody { font-size: 12px; opacity: 0.8; line-height: 1.5; }
-.dsh_notify_editorActions { display: flex; gap: 8px; }
-
-/* Card 3: the two situation groups, each row carrying its example sentence. */
-.dsh_notify_subcard {
-  display: flex;
-  flex-direction: column;
+.dsh_notify_iconButton { padding: 3px 7px; min-height: 28px; font-size: 12px; }
+.dsh_notify_danger, .dsh_notify_error { color: var(--notify-danger); }
+.dsh_notify_confirm {
+  padding: 10px;
+  background: var(--dsw-alias-interactive-bg-hover-danger, var(--notify-hover));
+  border-radius: var(--notify-radius);
+}
+.dsh_notify_confirm > span { flex: 1 1 180px; }
+.dsh_notify_dangerButton { border-color: currentColor; color: var(--notify-danger); }
+.dsh_notify_warn, .dsh_notify_error, .dsh_notify_note {
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.dsh_notify_warn { font-weight: 500; }
+.dsh_notify_warnHint { font-weight: 400; margin-top: 2px; }
+.dsh_notify_note { color: var(--notify-muted); }
+.dsh_notify_textGroup + .dsh_notify_textGroup { padding-top: 10px; }
+.dsh_notify_textGroupName { flex: 0 1 auto; }
+.dsh_notify_textGroupAdd { font-size: 12px; }
+.dsh_notify_textItem {
+  display: grid;
+  grid-template-columns: minmax(50px, auto) minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 8px;
+}
+.dsh_notify_textItemName { max-width: 140px; }
+.dsh_notify_textItemBody { color: var(--notify-muted); font-size: 12px; }
+.dsh_notify_editor { margin-top: 12px; }
+.dsh_notify_editorRow {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 58px minmax(0, 1fr) auto;
   gap: 6px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.2));
 }
-.dsh_notify_subcardTitle { font-weight: 600; font-size: 13px; }
+.dsh_notify_editorLabel, .dsh_notify_editorCount, .dsh_notify_placeholderHintText { font-size: 12px; }
+.dsh_notify_section .dsh_notify_mono, .dsh_notify_chip, .dsh_notify_editorCount {
+  font-family: var(--notify-code);
+}
+.dsh_notify_textArea { min-height: 78px; resize: vertical; }
+.dsh_notify_placeholderHints { display: grid; gap: 6px; }
+.dsh_notify_placeholderHint {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 78px minmax(0, 1fr);
+  gap: 8px;
+}
+.dsh_notify_placeholderHintText { line-height: 1.55; color: var(--notify-muted); }
+.dsh_notify_chip { background: var(--notify-hover); font-size: 12px; padding: 3px 6px; min-height: 26px; }
+.dsh_notify_editorPreview { background: var(--notify-hover); padding: 10px 12px; border-radius: var(--notify-radius); }
+.dsh_notify_previewTitle { font-weight: 600; margin-top: 2px; }
+.dsh_notify_previewBody { font-size: 12px; line-height: 1.55; white-space: pre-wrap; }
+.dsh_notify_editorActions { justify-content: flex-end; }
 
-/*
- * Greys: the master switch off disables every delivery control — disabled, not
- * hidden, so the chosen values stay visible.
- */
-.dsh_notify_button[disabled],
-.dsh_notify_card .dsh_notify_scenarioRow .dsh_notify_scenarioPreview[disabled],
-.dsh_notify_card .dsh_notify_pickerTrigger[disabled] {
-  opacity: 0.45;
-  cursor: not-allowed;
+/* The settings pane can be narrow even when the app window is wide. */
+@container notify (max-width: 465px) {
+  .dsh_notify_group { padding-inline: 12px; }
+  .dsh_notify_generalRow, .dsh_notify_rule { gap: 10px; }
+  .dsh_notify_delivery { flex-wrap: wrap; }
+  .dsh_notify_delivery .dsh_notify_segments { flex: 1 1 auto; }
+  .dsh_notify_mode span { padding-inline: 6px; }
+  .dsh_notify_details { padding-left: 0; }
+  .dsh_notify_choices { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+  .dsh_notify_scenarioPreview { grid-column: 1 / -1; }
+  .dsh_notify_textItem { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .dsh_notify_textItemName { max-width: none; }
+  .dsh_notify_textItemBody { grid-row: 2; grid-column: 1 / -1; }
+  .dsh_notify_editorRow { grid-template-columns: minmax(0, 1fr) auto; }
+  .dsh_notify_editorCount { grid-row: 1; grid-column: 2; }
+  .dsh_notify_editorRow :is(input, textarea) { grid-row: 2; grid-column: 1 / -1; }
 }
-.dsh_notify_button[disabled]:hover,
-.dsh_notify_card .dsh_notify_scenarioRow .dsh_notify_scenarioPreview[disabled]:hover,
-.dsh_notify_card .dsh_notify_pickerTrigger[disabled]:hover {
-  background: transparent;
-  border-color: var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
+@container notify (max-width: 345px) {
+  .dsh_notify_header, .dsh_notify_groupHead { align-items: flex-start; flex-direction: column; }
+  .dsh_notify_choices, .dsh_notify_remindRow { grid-template-columns: minmax(0, 1fr); }
+  .dsh_notify_remindRow { gap: 5px; }
+  .dsh_notify_remindPicker { max-width: none; }
+  .dsh_notify_segments { font-size: 12px; }
+  .dsh_notify_mode { display: flex; }
+  .dsh_notify_mode span { display: grid; place-items: center; }
+  .dsh_notify_ruleHeader { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 2px 10px; }
+  .dsh_notify_summary { margin: 0; grid-column: 2; max-width: 100%; }
+  .dsh_notify_button { font-size: 12px; padding-inline: 8px; }
 }
-.dsh_notify_modeRow input[type='radio']:disabled,
-.dsh_notify_row input[type='checkbox']:disabled {
-  opacity: 0.45;
+@media (prefers-reduced-motion: reduce) {
+  .dsh_notify_switch::before, .dsh_notify_pickerCaretSmall { transition: none; }
 }
-/* Text beside a control the master switch disabled: dimmed through the label
-   and the description only, so the checkbox keeps its own single dimming. */
-.dsh_notify_rowDisabled .dsh_notify_rowLabel,
-.dsh_notify_rowDisabled .dsh_notify_rowDesc,
-.dsh_notify_modeRowDisabled .dsh_notify_rowLabel,
-.dsh_notify_modeRowDisabled .dsh_notify_rowDesc {
-  opacity: 0.5;
+@media (forced-colors: active) {
+  .dsh_notify_switch { appearance: auto; }
+  .dsh_notify_switch::before { display: none; }
+  .dsh_notify_langOption[aria-pressed='true'], .dsh_notify_mode input:checked + span,
+  .dsh_notify_pickerPanel { outline: 1px solid ButtonText; }
 }
 `
 

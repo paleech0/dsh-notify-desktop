@@ -1,21 +1,8 @@
-/**
- * The settings-page section, three cards.
- *
- *  1. "Desktop notifications": the master switch, the test button tucked right
- *     under it, and the delivery mode.
- *  2. "Notification setup": one row per enabled situation with its sound, its
- *     popup text and a live preview, then the two collapsible libraries (custom
- *     sounds with the transcode cache inside, custom texts with their editor).
- *  3. "Notify me in which situations": the two groups of situation switches,
- *     each row carrying an example sentence.
- *
- * Every control writes straight through to the persisted store, except the
- * sound and text libraries, which live in the host (a folder and a JSON file).
- */
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+/** DSH desktop notification settings. One expandable row owns each rule. */
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { DEFAULT_SETTINGS, REMINDER_MODES, type NotifyMode, type NotifySettings, type PluginLanguage, type ReminderMode, type SoundId, type SoundLibrary } from '../types.ts'
+import { DEFAULT_SETTINGS, type NotifyMode, type NotifySettings, type PluginLanguage, type SoundId, type SoundLibrary } from '../types.ts'
 import {
   SCENARIO_IDS,
   type NotifyScenario,
@@ -26,6 +13,7 @@ import type { SoundCacheInfo } from './notifier.ts'
 import { shortScenarioKey } from './notifier.ts'
 import { SoundPicker } from './SoundPicker.tsx'
 import { TextPicker } from './TextPicker.tsx'
+import { ReminderSettings, REMIND_MODE_KEYS } from './ReminderSettings.tsx'
 import { TextManager } from './TextManager.tsx'
 import { scenarioEnabled } from './decision.ts'
 import type { SettingsStore } from './settings.ts'
@@ -81,43 +69,81 @@ export type NotifySectionProps =
   & InjectFace<NotifySectionInjected>
   & PropsLocale<'notify'>
 
-/**
- * One native-checkbox preference row.
- *
- * The hit area is deliberately small: only the checkbox itself and the title
- * text toggle it. Wrapping the whole row in a label made a stray click anywhere
- * on the card flip a setting (user feedback: the target was too large).
- */
+/** Inherit the settings navigation's size and selected colour. */
+export function NotifySectionIcon({ size = 16 }: { size?: number }): ReactElement {
+  return (
+    <svg
+      width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"
+    >
+      <path d="M4 16.8h16c-1.1-.8-1.8-2-1.8-3.3V9.8a6.2 6.2 0 1 0-12.4 0v3.7c0 1.3-.7 2.5-1.8 3.3Z" />
+      <path d="M10 18.6a2.1 2.1 0 0 0 4 0" />
+    </svg>
+  )
+}
+
+/** The checkbox owns delivery only. Opening a row never changes this value. */
 function Toggle(props: {
   id: string
   checked: boolean
   label: string
-  desc?: string
-  children?: ReactNode
+  describedBy?: string
   disabled?: boolean
   onChange: (checked: boolean) => void
 }): ReactElement {
   return (
-    <div className={props.disabled === true ? 'dsh_notify_row dsh_notify_rowDisabled' : 'dsh_notify_row'}>
-      <input
-        id={props.id}
-        type="checkbox"
-        checked={props.checked}
-        disabled={props.disabled === true}
-        onChange={event => {
-          props.onChange(event.target.checked)
-        }}
-      />
-      <div className="dsh_notify_rowText">
-        <label className="dsh_notify_rowLabel" htmlFor={props.id}>{props.label}</label>
-        {props.desc === undefined ? null : <span className="dsh_notify_rowDesc">{props.desc}</span>}
-        {props.children}
+    <input
+      id={props.id}
+      type="checkbox"
+      role="switch"
+      className="dsh_notify_switch"
+      aria-label={props.label}
+      aria-describedby={props.describedBy}
+      checked={props.checked}
+      disabled={props.disabled}
+      onChange={event => props.onChange(event.target.checked)}
+    />
+  )
+}
+
+/** A rule and its editor stay together even when its switch is off. */
+function ScenarioRow(props: {
+  scenario: NotifyScenario
+  title: string
+  summary: string
+  control: ReactNode
+  children: ReactNode
+}): ReactElement {
+  const [open, setOpen] = useState(false)
+  const id = 'dsh-notify-editor-' + props.scenario
+  return (
+    <div className="dsh_notify_scenarioRow" data-scenario={props.scenario}>
+      <div className="dsh_notify_rule">
+        <button
+          type="button"
+          className="dsh_notify_ruleHeader"
+          aria-expanded={open}
+          aria-controls={open ? id : undefined}
+          onClick={() => setOpen(!open)}
+        >
+          <span className="dsh_notify_pickerCaretSmall" data-open={open} aria-hidden="true" />
+          <span className="dsh_notify_scenarioName">{props.title}</span>
+          {!open && props.summary && (
+            <span className="dsh_notify_summary" title={props.summary}>{props.summary}</span>
+          )}
+        </button>
+        {props.control}
       </div>
+      {open && (
+        <div id={id} className="dsh_notify_details" role="group" aria-label={props.title}>
+          {props.children}
+        </div>
+      )}
     </div>
   )
 }
 
-/** A collapsed/expanded block inside the customization card. */
+/** An independently expandable library. */
 function Collapse(props: {
   id: string
   title: string
@@ -127,11 +153,12 @@ function Collapse(props: {
   children: ReactNode
 }): ReactElement {
   return (
-    <div className="dsh_notify_customRow dsh_notify_collapse">
+    <div className="dsh_notify_collapse">
       <button
         type="button"
         className="dsh_notify_collapseHeader"
         id={props.id}
+        aria-controls={props.open ? props.id + '-body' : undefined}
         aria-expanded={props.open}
         onClick={props.onToggle}
       >
@@ -139,7 +166,7 @@ function Collapse(props: {
         <span className="dsh_notify_collapseLabel">{props.title}</span>
         <span className="dsh_notify_collapseCount">{props.count}</span>
       </button>
-      {props.open ? <div className="dsh_notify_collapseBody">{props.children}</div> : null}
+      {props.open ? <div id={props.id + '-body'} className="dsh_notify_collapseBody">{props.children}</div> : null}
     </div>
   )
 }
@@ -166,10 +193,10 @@ const PENDING: ReadonlyArray<{ field: BooleanField; scenario: NotifyScenario }> 
 ]
 
 /** The delivery modes, in presentation order. */
-const MODES: ReadonlyArray<{ value: NotifyMode; labelKey: NotifyKey; descKey: NotifyKey }> = [
-  { value: 'both', labelKey: 'settings.mode.both', descKey: 'settings.mode.bothDesc' },
-  { value: 'notify', labelKey: 'settings.mode.notify', descKey: 'settings.mode.notifyDesc' },
-  { value: 'sound', labelKey: 'settings.mode.sound', descKey: 'settings.mode.soundDesc' },
+const MODES: ReadonlyArray<{ value: NotifyMode; labelKey: NotifyKey }> = [
+  { value: 'both', labelKey: 'settings.mode.both' },
+  { value: 'notify', labelKey: 'settings.mode.notify' },
+  { value: 'sound', labelKey: 'settings.mode.sound' },
 ]
 
 /** The locale key of each selectable sound; an unknown id falls back to the first. */
@@ -209,19 +236,6 @@ const SCENARIO_LABEL_KEYS: Readonly<Record<NotifyScenario, NotifyKey>> = {
   reminder: 'settings.scenario.reminder',
 }
 
-/** The example sentence shown beside each switch in the situations card. */
-const SCENARIO_EXAMPLE_KEYS: Readonly<Record<NotifyScenario, NotifyKey>> = {
-  completed: 'settings.scenario.completedExample',
-  error: 'settings.scenario.errorExample',
-  aborted: 'settings.scenario.abortedExample',
-  blocked: 'settings.scenario.blockedExample',
-  'max-tokens': 'settings.scenario.maxTokensExample',
-  approval: 'settings.scenario.approvalExample',
-  question: 'settings.scenario.questionExample',
-  'plan-review': 'settings.scenario.planReviewExample',
-  reminder: 'settings.scenario.reminder',
-}
-
 /**
  * Whether playing this sound needs ffmpeg.
  * @param id - a stored sound id.
@@ -245,20 +259,6 @@ const AUTHOR_SOUND_KEYS: Readonly<Record<string, NotifyKey>> = {
   'author:4-超时催办.wav': 'settings.sounds.author.reminder',
 }
 
-/** Display label of each reminder style. */
-const REMIND_MODE_KEYS: Record<ReminderMode, NotifyKey> = {
-  once: 'settings.remind.mode.once',
-  repeat: 'settings.remind.mode.repeat',
-  sticky: 'settings.remind.mode.sticky',
-}
-
-/** One-line explanation of each reminder style. */
-const REMIND_MODE_DESC: Record<ReminderMode, NotifyKey> = {
-  once: 'settings.remind.mode.onceDesc',
-  repeat: 'settings.remind.mode.repeatDesc',
-  sticky: 'settings.remind.mode.stickyDesc',
-}
-
 /** The three language choices, in display order. */
 const LANGUAGE_OPTIONS: readonly { readonly value: PluginLanguage; readonly labelKey: NotifyKey }[] = [
   { value: 'auto', labelKey: 'settings.language.auto' },
@@ -278,7 +278,7 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
   // switch) repaint the section without a reload.
   const language = useSyncExternalStore(props.subscribeLanguage, props.language)
   const texts = useSyncExternalStore(props.texts.subscribe, props.texts.getSnapshot)
-  const [error, setError] = useState<string | null>(null)
+  const [previewError, setPreviewError] = useState<{ scenario: NotifyScenario; key: NotifyKey } | null>(null)
   const [cache, setCache] = useState<SoundCacheInfo | null>(null)
   const [cacheNote, setCacheNote] = useState<string | null>(null)
   const [library, setLibrary] = useState<SoundLibrary>({ author: [], custom: [], ffmpeg: true })
@@ -288,16 +288,11 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
   const [renameDraft, setRenameDraft] = useState('')
   const [soundsOpen, setSoundsOpen] = useState(false)
   const [textsOpen, setTextsOpen] = useState(false)
-  const [reminderOpen, setReminderOpen] = useState(false)
-  const reminderPicker = useRef<HTMLDivElement | null>(null)
   const t = props.tr
   const readCache = props.cacheInfo
   const wipeCache = props.clearCache
   const readLibrary = props.loadLibrary
-  // With the master switch off every delivery control is inert — the mode, the
-  // per-situation sound and text pickers, the previews, the test, the reminder
-  // delay and the situation switches. Only the configuration surfaces stay live:
-  // the custom-sound library (with its cache) and the custom texts.
+  // Language and both libraries stay editable even when delivery is off.
   const formEnabled = settings.enabled
 
   useEffect(() => {
@@ -308,26 +303,6 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
       setLibrary(next)
     }, () => undefined)
   }, [readCache, readLibrary])
-
-  // The reminder-style popover closes like the other pickers: outside click or
-  // Escape. A native select cannot be used here — this shell paints its popup
-  // with invisible options (also on DSH's own read-aloud picker).
-  useEffect(() => {
-    if (!reminderOpen) return undefined
-    const onPointerDown = (event: MouseEvent): void => {
-      const node = reminderPicker.current
-      if (node !== null && event.target instanceof Node && !node.contains(event.target)) setReminderOpen(false)
-    }
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setReminderOpen(false)
-    }
-    document.addEventListener('mousedown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [reminderOpen])
 
   /**
    * The display label of one sound id.
@@ -365,10 +340,9 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
     if (file === '') return
     const name = await props.importSound(file)
     if (name === null) {
-      setError(t('settings.soundLibrary.addFailed'))
+      setLibraryNote(t('settings.soundLibrary.addFailed'))
       return
     }
-    setError(null)
     setLibraryNote(fmt(t('settings.soundLibrary.added'), { name }))
     await refreshLibrary()
   }
@@ -432,11 +406,15 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
     const fromLibrary = sound.startsWith('custom:') || sound.startsWith('author:')
     const known = library.custom.some(item => item.id === sound)
       || library.author.some(item => item.id === sound)
-    if (fromLibrary && !known) {
-      setError(t('settings.soundLibrary.missing'))
+    if (settings.mode !== 'notify' && fromLibrary && !known) {
+      setPreviewError({ scenario, key: 'settings.soundLibrary.missing' })
       return
     }
-    setError(null)
+    if (settings.mode !== 'notify' && !library.ffmpeg && needsFfmpeg(sound)) {
+      setPreviewError({ scenario, key: 'settings.soundLibrary.ffmpegPreview' })
+      return
+    }
+    setPreviewError(null)
     props.previewScenario(scenario)
   }
 
@@ -448,7 +426,7 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
     workspace: t('notify.previewWorkspace'),
     status: t(shortScenarioKey(scenario)),
     body: t('notify.previewSampleBody'),
-    minutes: String(settings.remindAfterMinutes),
+    ...(scenario === 'reminder' ? { minutes: String(settings.remindAfterMinutes) } : {}),
   })
 
   /** The body fallback of one situation's built-in wording. */
@@ -465,288 +443,193 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
     }
   }
 
-  // Only situations the user switched on get a row and a text group; the
-  // reminder has no switch and rides along with the waiting situations.
-  const visibleScenarios = SCENARIO_IDS.filter(scenario => scenarioEnabled(settings, scenario))
   const textCount = SCENARIO_IDS.reduce((sum, scenario) => sum + texts[scenario].length, 0)
 
-  return (
-    <section className="dsh_notify_section">
-      <div className="dsh_notify_card">
-        <div className="dsh_notify_cardHead">
-          <div className="dsh_notify_cardHeadText">
-            <div className="dsh_notify_cardTitle">{t('settings.title')}</div>
-            <div className="dsh_notify_cardDesc">{t('settings.subtitle')}</div>
+  const summaryOf = (scenario: NotifyScenario): string => {
+    if (scenario === 'reminder') {
+      return fmt(t('settings.remind.summary'), { minutes: String(settings.remindAfterMinutes) })
+        + ' · ' + t(REMIND_MODE_KEYS[settings.reminderMode])
+    }
+    const sound = settings.sounds[scenario]
+    const text = texts[scenario].find(item => item.id === settings.texts[scenario])
+    return [
+      settings.mode !== 'notify' && sound !== DEFAULT_SETTINGS.sounds[scenario] && soundLabel(sound),
+      settings.mode !== 'sound' && text?.name,
+    ].filter(Boolean).join(' · ')
+  }
+
+  const rule = ({ scenario, field }: { scenario: NotifyScenario; field?: BooleanField }): ReactElement => {
+    const title = scenarioLabel(scenario)
+    const disabled = !formEnabled || !scenarioEnabled(settings, scenario)
+    return (
+      <ScenarioRow
+        key={scenario} scenario={scenario} title={title} summary={summaryOf(scenario)}
+        control={field && (
+          <Toggle
+            id={'dsh-notify-' + field}
+            checked={settings[field]}
+            disabled={!formEnabled}
+            label={title}
+            onChange={checked => props.set({ [field]: checked })}
+          />
+        )}
+      >
+        {scenario === 'completed' && (
+          <div className="dsh_notify_completionOptions">
+            <div className="dsh_notify_generalRow">
+              <label htmlFor="dsh-notify-notifySubagentCompleted">{t('settings.subagentCompleted')}</label>
+              <Toggle
+                id="dsh-notify-notifySubagentCompleted"
+                checked={settings.notifySubagentCompleted}
+                disabled={disabled}
+                label={t('settings.subagentCompleted')}
+                onChange={notifySubagentCompleted => props.set({ notifySubagentCompleted })}
+              />
+            </div>
+            <div>
+              <div className="dsh_notify_generalRow">
+                <label htmlFor="dsh-notify-silence-mnemon-idle-review">{t('settings.silenceMnemonIdleReview')}</label>
+                <Toggle
+                  id="dsh-notify-silence-mnemon-idle-review"
+                  checked={settings.silenceMnemonIdleReview}
+                  disabled={disabled}
+                  label={t('settings.silenceMnemonIdleReview')}
+                  describedBy="dsh-notify-mnemon-hint"
+                  onChange={silenceMnemonIdleReview => props.set({ silenceMnemonIdleReview })}
+                />
+              </div>
+              <div id="dsh-notify-mnemon-hint" className="dsh_notify_rowDesc">
+                {t('settings.silenceMnemonIdleReviewDesc')}
+              </div>
+            </div>
           </div>
-          <div
-            className="dsh_notify_langSwitch"
-            role="group"
-            aria-label={t('settings.language.label')}
-            data-language={language}
+        )}
+        {scenario === 'reminder' && <ReminderSettings settings={settings} set={props.set} tr={t} />}
+        <div className="dsh_notify_choices">
+          <div className="dsh_notify_field">
+            <span>{t('settings.scenario.sound')}</span>
+            <SoundPicker
+              value={settings.sounds[scenario]}
+              library={library}
+              labelOf={soundLabel}
+              t={t}
+              disabled={disabled}
+              onPick={chosen => {
+                setPreviewError(null)
+                props.set({ sounds: { ...settings.sounds, [scenario]: chosen } })
+              }}
+            />
+          </div>
+          <div className="dsh_notify_field">
+            <span>{t('settings.scenario.text')}</span>
+            <TextPicker
+              value={settings.texts[scenario]}
+              options={texts[scenario]}
+              t={t}
+              disabled={disabled}
+              onPick={chosen => props.set({ texts: { ...settings.texts, [scenario]: chosen } })}
+            />
+          </div>
+          <button
+            type="button" className="dsh_notify_button dsh_notify_scenarioPreview"
+            disabled={disabled}
+            onClick={() => preview(scenario)}
           >
-            {LANGUAGE_OPTIONS.map(option => (
-              <button
-                key={option.value}
-                type="button"
-                className="dsh_notify_langOption"
-                aria-pressed={settings.language === option.value}
-                title={option.value === 'auto' ? t('settings.language.autoHint') : undefined}
-                onClick={() => {
-                  props.setLanguage(option.value)
-                }}
-              >
-                {t(option.labelKey)}
-              </button>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4.5 2.8 13 8l-8.5 5.2z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+            </svg>
+            {t('settings.scenario.preview')}
+          </button>
+        </div>
+        {previewError?.scenario === scenario && (
+          <div role="alert" className="dsh_notify_error">{t(previewError.key)}</div>
+        )}
+      </ScenarioRow>
+    )
+  }
+
+  return (
+    <section className="dsh_notify_section" lang={language === 'zh' ? 'zh-CN' : 'en'}>
+      <header className="dsh_notify_header">
+        <h2>{t('settings.title')}</h2>
+        <div
+          className="dsh_notify_segments dsh_notify_langSwitch"
+          role="group"
+          aria-label={t('settings.language.label')}
+        >
+          {LANGUAGE_OPTIONS.map(option => (
+            <button
+              key={option.value} type="button"
+              className="dsh_notify_langOption"
+              aria-pressed={settings.language === option.value}
+              title={option.value === 'auto' ? t('settings.language.autoHint') : undefined}
+              onClick={() => props.setLanguage(option.value)}
+            >
+              {t(option.labelKey)}
+            </button>
+          ))}
+        </div>
+      </header>
+      <div className="dsh_notify_group">
+        <div className="dsh_notify_general">
+          <div className="dsh_notify_generalRow">
+            <label htmlFor="dsh-notify-enabled">{t('settings.enabled')}</label>
+            <button
+              type="button"
+              className="dsh_notify_button dsh_notify_test"
+              disabled={!formEnabled}
+              title={t('settings.test.desc')}
+              aria-description={t('settings.test.desc')}
+              onClick={props.sendTest}
+            >
+              {t('settings.test.button')}
+            </button>
+            <Toggle
+              id="dsh-notify-enabled"
+              checked={settings.enabled}
+              label={t('settings.enabled')}
+              onChange={enabled => props.set({ enabled })}
+            />
+          </div>
+          <div className="dsh_notify_rowDesc">{t(formEnabled ? 'settings.subtitle' : 'settings.disabled')}</div>
+        </div>
+        <div className="dsh_notify_generalRow dsh_notify_delivery">
+          <span>{t('settings.mode.label')}</span>
+          <div className="dsh_notify_segments" role="radiogroup" aria-label={t('settings.mode.label')}>
+            {MODES.map(mode => (
+              <label key={mode.value} className="dsh_notify_mode">
+                <input
+                  type="radio"
+                  name="dsh-notify-mode"
+                  value={mode.value}
+                  disabled={!formEnabled}
+                  checked={settings.mode === mode.value}
+                  onChange={() => {
+                    setPreviewError(null)
+                    props.set({ mode: mode.value })
+                  }}
+                />
+                <span>{t(mode.labelKey)}</span>
+              </label>
             ))}
           </div>
         </div>
-        <Toggle
-          id="dsh-notify-enabled"
-          checked={settings.enabled}
-          label={t('settings.enabled')}
-          desc={t('settings.enabledDesc')}
-          onChange={checked => {
-            props.set({ enabled: checked })
-          }}
-        />
-        <div className="dsh_notify_testBlock">
-          <button
-            type="button"
-            className="dsh_notify_button"
-            disabled={!formEnabled}
-            onClick={() => {
-              props.sendTest()
-            }}
-          >
-            {t('settings.test.button')}
-          </button>
-          <div className="dsh_notify_rowDesc">{t('settings.test.desc')}</div>
-        </div>
-        <div className="dsh_notify_modeBlock">
-          <div className="dsh_notify_modeLabel">{t('settings.mode.label')}</div>
-          {MODES.map(mode => (
-            <label key={mode.value} className={formEnabled ? 'dsh_notify_modeRow' : 'dsh_notify_modeRow dsh_notify_modeRowDisabled'}>
-              <input
-                type="radio"
-                name="dsh-notify-mode"
-                disabled={!formEnabled}
-                checked={settings.mode === mode.value}
-                onChange={() => {
-                  props.set({ mode: mode.value })
-                }}
-              />
-              <span className="dsh_notify_modeText">
-                <span className="dsh_notify_rowLabel">{t(mode.labelKey)}</span>
-                <span className="dsh_notify_rowDesc">{t(mode.descKey)}</span>
-              </span>
-            </label>
-          ))}
-          <div className="dsh_notify_rowDesc">{t('settings.mode.desc')}</div>
-        </div>
       </div>
 
-      <div className="dsh_notify_card">
-        <div className="dsh_notify_cardTitle">{t('settings.situations.title')}</div>
-        <div className="dsh_notify_cardDesc">{t('settings.situations.desc')}</div>
-        <div className="dsh_notify_subcard">
-          <div className="dsh_notify_subcardTitle">{t('settings.situations.turnTitle')}</div>
-          <div className="dsh_notify_rowDesc">{t('settings.situations.turnDesc')}</div>
-          {OUTCOMES.map(entry => (
-            <Toggle
-              key={entry.field}
-              id={'dsh-notify-' + entry.field}
-              checked={settings[entry.field]}
-              disabled={!formEnabled}
-              label={scenarioLabel(entry.scenario)}
-              desc={t(SCENARIO_EXAMPLE_KEYS[entry.scenario])}
-              onChange={checked => {
-                props.set({ [entry.field]: checked } as Partial<NotifySettings>)
-              }}
-            >
-              {entry.scenario === 'completed' && (
-                <Toggle
-                  id="dsh-notify-notifySubagentCompleted"
-                  checked={settings.notifySubagentCompleted}
-                  disabled={!formEnabled || !settings.notifyCompleted}
-                  label={t('settings.subagentCompleted')}
-                  onChange={notifySubagentCompleted => props.set({ notifySubagentCompleted })}
-                />
-              )}
-            </Toggle>
-          ))}
-          <Toggle
-            id="dsh-notify-silence-mnemon-idle-review"
-            checked={settings.silenceMnemonIdleReview}
-            disabled={!formEnabled || !settings.notifyCompleted}
-            label={t('settings.silenceMnemonIdleReview')}
-            desc={t('settings.silenceMnemonIdleReviewDesc')}
-            onChange={silenceMnemonIdleReview => { props.set({ silenceMnemonIdleReview }) }}
-          />
-        </div>
-        <div className="dsh_notify_subcard">
-          <div className="dsh_notify_subcardTitle">{t('settings.situations.pendingTitle')}</div>
-          <div className="dsh_notify_rowDesc">{t('settings.situations.pendingDesc')}</div>
-          {PENDING.map(entry => (
-            <Toggle
-              key={entry.field}
-              id={'dsh-notify-' + entry.field}
-              checked={settings[entry.field]}
-              disabled={!formEnabled}
-              label={scenarioLabel(entry.scenario)}
-              desc={t(SCENARIO_EXAMPLE_KEYS[entry.scenario])}
-              onChange={checked => {
-                props.set({ [entry.field]: checked } as Partial<NotifySettings>)
-              }}
-            />
-          ))}
-        </div>
+      <div className="dsh_notify_groupHead">
+        <h3>{t('settings.situations.turnTitle')}</h3>
+        <span className="dsh_notify_rowDesc">{t('settings.expandHint')}</span>
+      </div>
+      <div className="dsh_notify_group">{OUTCOMES.map(rule)}</div>
+
+      <h3>{t('settings.situations.pendingTitle')}</h3>
+      <div className="dsh_notify_group">
+        {PENDING.map(rule)}
+        {scenarioEnabled(settings, 'reminder') && rule({ scenario: 'reminder' })}
       </div>
 
-      <div className="dsh_notify_card">
-        <div className="dsh_notify_cardTitle">{t('settings.customize.title')}</div>
-        <div className="dsh_notify_cardDesc">{t('settings.customize.desc')}</div>
-        {error === null ? null : <div className="dsh_notify_error">{error}</div>}
-        <div className="dsh_notify_scenarios">
-          {visibleScenarios.map(scenario => (
-            <div className="dsh_notify_scenarioRow" key={scenario}>
-              <span className="dsh_notify_scenarioName">{scenarioLabel(scenario)}</span>
-              <span className="dsh_notify_rowPrefix">{t('settings.scenario.sound')}</span>
-              <SoundPicker
-                value={settings.sounds[scenario]}
-                library={library}
-                labelOf={soundLabel}
-                t={t}
-                disabled={!formEnabled}
-                onPick={chosen => {
-                  const nextSounds: Record<NotifyScenario, SoundId> = { ...settings.sounds, [scenario]: chosen }
-                  props.set({ sounds: nextSounds })
-                }}
-              />
-              <span className="dsh_notify_rowPrefix">{t('settings.scenario.text')}</span>
-              <TextPicker
-                value={settings.texts[scenario]}
-                options={texts[scenario]}
-                t={t}
-                disabled={!formEnabled}
-                onPick={chosen => {
-                  const nextTexts: Record<NotifyScenario, string> = { ...settings.texts, [scenario]: chosen }
-                  props.set({ texts: nextTexts })
-                }}
-              />
-              <button
-                type="button"
-                className="dsh_notify_button dsh_notify_scenarioPreview"
-                disabled={!formEnabled}
-                onClick={() => {
-                  // A non-wav library file with no ffmpeg on the machine plays
-                  // nothing at all; saying why beats a button that looks broken.
-                  if (!library.ffmpeg && needsFfmpeg(settings.sounds[scenario])) {
-                    setError(t('settings.soundLibrary.ffmpegPreview'))
-                    return
-                  }
-                  preview(scenario)
-                }}
-              >
-                {t('settings.scenario.preview')}
-              </button>
-            </div>
-          ))}
-        </div>
-        {visibleScenarios.includes('reminder') ? (
-          <div className="dsh_notify_remindBlock">
-            <div className="dsh_notify_remindRow">
-              <span className="dsh_notify_remindLabel">{t('settings.remind.prefix')}</span>
-              <div className="dsh_notify_remindControl">
-                <input
-                  className="dsh_notify_number"
-                  type="number"
-                  min={1}
-                  max={240}
-                  disabled={!formEnabled}
-                  value={settings.remindAfterMinutes}
-                  onChange={event => {
-                    const next = Number(event.target.value)
-                    if (Number.isFinite(next)) props.set({ remindAfterMinutes: next })
-                  }}
-                />
-                <span className="dsh_notify_remindHint">{t('settings.remind.suffix')}</span>
-              </div>
-            </div>
-            <div className="dsh_notify_remindRow">
-              <span className="dsh_notify_remindLabel">{t('settings.remind.modeLabel')}</span>
-              <div className="dsh_notify_remindControl">
-                {/*
-                  A self-drawn picker, not a native <select>: the 0.3.0 shell
-                  paints a native select's popup with invisible options (also on
-                  DSH's own read-aloud picker). This panel is ours, so every
-                  option is readable and the active one carries a check mark.
-                */}
-                <div className="dsh_notify_picker dsh_notify_remindPicker" ref={reminderPicker}>
-                  <button
-                    type="button"
-                    className="dsh_notify_pickerTrigger"
-                    aria-haspopup="listbox"
-                    aria-expanded={reminderOpen}
-                    disabled={!formEnabled}
-                    onClick={() => {
-                      setReminderOpen(!reminderOpen)
-                    }}
-                  >
-                    <span className="dsh_notify_pickerValue">{t(REMIND_MODE_KEYS[settings.reminderMode])}</span>
-                    <span className="dsh_notify_pickerCaret" aria-hidden="true" />
-                  </button>
-                  {!reminderOpen ? null : (
-                    <div
-                      className="dsh_notify_pickerPanel dsh_notify_remindPanel"
-                      role="listbox"
-                      aria-label={t('settings.remind.modeLabel')}
-                    >
-                      {REMINDER_MODES.map(mode => (
-                        <button
-                          key={mode}
-                          type="button"
-                          role="option"
-                          aria-selected={settings.reminderMode === mode}
-                          className={'dsh_notify_pickerOption dsh_notify_remindOption'
-                            + (settings.reminderMode === mode ? ' is-selected' : '')}
-                          onClick={() => {
-                            props.set({ reminderMode: mode })
-                            setReminderOpen(false)
-                          }}
-                        >
-                          <span className="dsh_notify_remindCheck" aria-hidden="true">
-                            {settings.reminderMode === mode ? '✓' : ''}
-                          </span>
-                          <span className="dsh_notify_remindOptionLabel">{t(REMIND_MODE_KEYS[mode])}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                {settings.reminderMode === 'repeat' ? (
-                  <>
-                    <span className="dsh_notify_remindHint">{t('settings.remind.every')}</span>
-                    <input
-                      className="dsh_notify_number"
-                      type="number"
-                      min={1}
-                      max={240}
-                      disabled={!formEnabled}
-                      value={settings.remindEveryMinutes}
-                      onChange={event => {
-                        const next = Number(event.target.value)
-                        if (Number.isFinite(next)) props.set({ remindEveryMinutes: next })
-                      }}
-                    />
-                    <span className="dsh_notify_remindHint">{t('settings.remind.everySuffix')}</span>
-                  </>
-                ) : null}
-              </div>
-            </div>
-            <div className="dsh_notify_remindDesc">{t(REMIND_MODE_DESC[settings.reminderMode])}</div>
-          </div>
-        ) : null}
-
+      <h3>{t('settings.libraries')}</h3>
+      <div className="dsh_notify_group">
         <Collapse
           id="dsh-notify-sounds"
           title={t('settings.soundLibrary.title')}
@@ -757,11 +640,9 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
           }}
         >
           <div className="dsh_notify_customControls">
-            <span className="dsh_notify_cacheText">
-              {library.custom.length === 0
-                ? t('settings.soundLibrary.empty')
-                : fmt(t('settings.soundLibrary.count'), { count: String(library.custom.length) })}
-            </span>
+            {library.custom.length === 0 && (
+              <span className="dsh_notify_cacheText">{t('settings.soundLibrary.empty')}</span>
+            )}
             <button
               type="button"
               className="dsh_notify_button"
@@ -935,7 +816,7 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
           }}
         >
           <TextManager
-            scenarios={visibleScenarios}
+            scenarios={SCENARIO_IDS}
             library={texts}
             t={t}
             labelOf={scenarioLabel}
@@ -946,7 +827,6 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
           />
         </Collapse>
       </div>
-
     </section>
   )
 }

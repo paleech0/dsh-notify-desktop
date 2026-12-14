@@ -1,5 +1,5 @@
 /**
- * The saved-popup-text manager: one group per enabled situation, each holding
+ * The saved-popup-text manager: one group per situation, each holding
  * that situation's templates (at most {@link TEXT_LIMIT_PER_SCENARIO}), the
  * inline editor and the delete confirmation.
  *

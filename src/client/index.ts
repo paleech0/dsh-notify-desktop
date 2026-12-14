@@ -76,7 +76,7 @@ import {
   recentlyKeyed,
   turnAdvance,
 } from './runner.ts'
-import { NotifySettingsSection, type NotifySectionInjected } from './SettingsSection.tsx'
+import { NotifySectionIcon, NotifySettingsSection, type NotifySectionInjected } from './SettingsSection.tsx'
 import { createSettingsStore } from './settings.ts'
 import { createTextStore } from './texts.ts'
 import { adoptStyles } from './styles.ts'
@@ -884,6 +884,11 @@ export function apply(ctx: ClientContext): void {
       acceptedPoll = sentPoll
     }
   }, 'dsh-notify-desktop: question poll')
+
+  ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+    name: 'settings.section.icon',
+    id: 'notify',
+  }, NotifySectionIcon))
 
   // The settings navigation reads this entry's label, and a fresh registration is
   // what makes it re-read one — so a plugin-language change re-registers the

@@ -6,7 +6,7 @@ Windows toast notifications for the DSH desktop app. A session finishes, fails, 
 something — you get a native notification with a sound and a piece of text chosen for that situation, and
 clicking it brings the DSH window back to the front.
 
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-en.png" width="620" alt="Card 1, Desktop notifications: the language switch in the top-right corner, the master switch, the test notification and the delivery mode">
+<img src="docs/images/notifications-en.png" width="612" alt="Completed settings with the subagent switch, sound, text and preview">
 
 ## What's new in 0.2.5
 
@@ -82,56 +82,37 @@ Then restart the DSH desktop app and open **Settings → Notifications** (`Ctrl+
 
 ## Settings
 
-The section has three cards. Preferences live in the renderer's `localStorage`; sounds and texts live on
-this machine; every change applies immediately.
+Open **Settings → Notifications**. Use the switch on the right to enable a rule. Select its
+name or arrow to edit it in place. Turning off a rule keeps its sound and text choices.
+Preferences live in the renderer's `localStorage`. Sound files and popup templates stay on disk.
 
-**Card 1 — Desktop notifications: whether and how:**
-
-| Control | What it does |
+| Section | Controls |
 |---|---|
-| Enable notifications | Master switch; nothing toasts or sounds while it is off. Every delivery control greys out (the chosen values stay): the mode, each situation's sound and text, the previews, the reminder minutes and the situation switches below. Only "Custom sounds" and "Custom texts" stay editable |
-| Send a test notification | Right below the master switch; always the default Windows sound plus a fixed toast, unaffected by the mode and every setting below — use it to check that the configuration works |
-| Delivery mode | Toast + sound (default) / Toast only (silent) / Sound only (no toast) |
-| Language | Top-right of the card: **Auto** (follow the DSH language) / **中文** / **English**. Only the plugin's own copy and popup texts change; the rest of DSH keeps its language |
+| Desktop notifications | Turn delivery on or off, choose Toast and sound, Toast only or Sound only, and check the Windows channel with Send test |
+| Session outcomes | Configure Completed, Error, Aborted, Blocked and Token limit reached separately |
+| Waiting for you | Choose which approvals, questions and plan reviews need a notification |
+| Reminder | Enable any waiting rule to set the delay and choose Once, Repeat or Stay on screen |
+| Libraries | Expand Custom sounds to manage files and the conversion cache, or Custom texts to edit saved templates |
 
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-en.png" width="620" alt="Card 1, Desktop notifications: the language switch in the top-right corner, the master switch, the test notification and the delivery mode">
+Successful subagent turns are quiet by default, including after an upgrade. Expand **Completed** and
+enable **Also notify when subagents finish** to use the same sound and popup text for future turns.
+Disabling Completed or the master switch preserves this preference. Errors, questions, reminders and
+ordinary forks still follow their own settings.
 
-What "Send a test notification" raises:
+**Silence completed Mnemon idle reviews** is a separate switch under **Completed**, on by default.
+It only applies when Mnemon is installed. It silences successful automatic reviews while preserving
+memory writeback, errors and requests for input.
 
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/toast-en.png" width="460" alt="The test toast: DeepSeek Harness · DSH notification test · If you can see this, the toast and the default notification sound both work">
+Expand a rule to choose a Windows, bundled or imported sound and a default or saved text.
+Select **Preview** to try that rule. Use the arrow keys, Enter and Escape in the pickers.
+With delivery off, you can still edit both libraries and switch between Auto, 中文 and English.
 
-**Card 2 — Notify me in which of these situations:**
+<details>
+<summary>See the Windows test notification</summary>
 
-| Group | Switches |
-|---|---|
-| A session ends | Completed / Error / Aborted / Blocked / Token limit reached (each row carries an example) |
-| Silence completed Mnemon idle reviews | On by default. Skips the popup and sound when an automatic Mnemon `spawn` review succeeds. The review and writeback still run, and your existing settings apply to failures, requests for input, and conversations you run yourself. |
-| Waiting on you | Waiting for approval / an answer / a plan review (each row carries an example) |
+<img src="docs/images/toast-en.png" width="460" alt="Windows test notification">
 
-Successful subagent turns are quiet by default, including after an upgrade. Turn on **Also notify when
-subagents finish** under **Completed** to use the same sound and popup text for future turns. Disabling
-Completed or the master switch preserves this preference. Errors, questions, reminders and ordinary
-forks still follow their own settings.
-
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-situations-en.png" width="620" alt="Card 2, Notify me in which of these situations: the session-ends group and the waiting-on-you group">
-
-**Card 3 — Notification setup: the sound and text of each situation:**
-
-| Control | What it does |
-|---|---|
-| Situation row | Only the situations ticked in card 2 appear (rows follow the ticks live). Each row is: situation name + sound picker + text picker + Preview |
-| Preview | Shows and plays that situation's current text (the default text is rendered with sample values) and sound, following the delivery mode |
-| Sound picker | Two levels: the source first (Windows / author / custom), that source's sounds second |
-| Text picker | Two levels: **Default** (built-in wording) or **Custom** (that situation's saved texts, listed by name) |
-| Custom sounds (collapsible) | Add / list / rename / remove your sound files; the transcode cache and its clear button live here too |
-| Custom texts (collapsible) | Manage the saved texts per situation: at most three each, with a name, a title and a body, an Edit button and a red Delete button (deletion is confirmed inline) |
-
-Ticking a situation makes its row appear in the "Notification setup" card below; unticking it only hides the
-row and keeps its sound and text, so ticking it again brings them back.
-
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-customize-en.png" width="620" alt="Card 3, Notification setup: the sound and text of each scenario, with its preview">
-
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-libraries-en.png" width="620" alt="The Custom sounds and Custom texts collapsible libraries">
+</details>
 
 ## Sounds
 
@@ -149,7 +130,7 @@ original can move or be deleted afterwards. Accepted formats are `.wav`, `.mp3`,
 
 **Other formats need ffmpeg first.** The plugin plays audio through Windows' `SoundPlayer`, which only opens wav;
 an mp3, m4a or flac has to be turned into a wav with `ffmpeg` first. Nothing breaks without it: wav files and the shipped
-sounds still play, other formats stay silent, and the "Custom sounds" card shows a yellow line saying what is missing.
+sounds still play, other formats stay silent, and the Custom sounds library shows installation instructions.
 
 Pick whichever is easiest (winget ships with Windows 10/11):
 
@@ -187,8 +168,8 @@ text** saved for that situation. Each situation keeps at most **three** custom t
 **The editor.** Name (24 characters), title (120), body (300); the placeholders `{工作区}` `{状态}` `{内容}`
 `{分钟}` are insertable with one click, and a live preview line renders the template while you type.
 
-**Test vs preview.** The test button in card 1 always uses fixed copy and the default Windows sound; the
-Preview button in card 3 uses the situation's real text and sound (following the delivery mode). An empty
+**Test and preview.** Send test always uses fixed text and the default Windows sound. Preview uses the
+selected rule’s text and sound in the current delivery mode. An empty
 `{内容}` falls back to that situation's built-in line.
 
 **Where they live.** The wording is stored in

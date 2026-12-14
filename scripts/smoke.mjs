@@ -14,7 +14,10 @@ const host = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
 /** What the release notes promise, as a fact about the shipped bytes. */
 const checks = [
   ['client: subagent completion preference', client.includes('notifySubagentCompleted') && client.includes('子智能体完成时也提醒')],
-  ['client: empty custom-sound copy', client.includes('展开下方的 自定义音效 以添加音效')],
+  ['client: Mnemon review preference', client.includes('dsh-notify-silence-mnemon-idle-review')],
+  ['client: empty custom-sound copy', client.includes('请先在下方的「自定义音效」中添加文件')],
+  ['client: notification settings icon', client.includes('settings.section.icon')],
+  ['client: inline scenario settings', client.includes('dsh_notify_ruleHeader') && client.includes('dsh_notify_details')],
   ['client: author sounds in English', client.includes('Task completed') && client.includes('Task failed')],
   ['client: author sounds in Chinese', client.includes('任务正常结束')],
   ['client: three reminder styles', client.includes('只提醒一次') && client.includes('反复提醒') && client.includes('常驻提醒')],

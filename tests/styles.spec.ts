@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { cssText } from '../src/client/styles.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const sources = ['SettingsSection.tsx', 'SoundPicker.tsx', 'TextPicker.tsx', 'TextManager.tsx']
+const sources = ['SettingsSection.tsx', 'Picker.tsx', 'ReminderSettings.tsx', 'SoundPicker.tsx', 'TextPicker.tsx', 'TextManager.tsx']
 
 /**
  * Every `dsh_notify_*` class the components can put on an element.
@@ -27,22 +27,29 @@ describe('settings stylesheet', () => {
    * Markers that only exist so a test or a query can find the node; the element
    * also carries a styled class next to them.
    */
-  const MARKERS = new Set(['dsh_notify_customRow', 'dsh_notify_textPicker', 'dsh_notify_pickerSection'])
+  const MARKERS = new Set(['dsh_notify_textPicker', 'dsh_notify_pickerSection'])
 
   it('styles every class the section puts on an element', () => {
     const missing = [...usedClasses()].filter(name => !cssText.includes('.' + name) && !MARKERS.has(name))
     expect(missing).toEqual([])
   })
 
-  it('keeps the delay field and the reminder-style popover on one control column', () => {
-    // The delay box and the reminder-style picker sit in one column and must
-    // read as the same kind of control.
+  it('uses the DSH theme and responds to the settings pane width', () => {
+    expect(cssText).toContain('var(--dsw-font-family, inherit)')
+    expect(cssText).toContain('var(--ds-font-family-code,')
+    expect(cssText).toContain('container-type: inline-size')
+    expect(cssText).toContain('@container')
+    expect(cssText).toContain(':focus-visible')
+    expect(cssText).toContain('prefers-reduced-motion')
+  })
+
+  it('keeps the delay and custom reminder picker usable without a native select', () => {
     expect(cssText).toContain('.dsh_notify_number {')
     expect(cssText).toContain('.dsh_notify_remindPicker')
     expect(cssText).toContain('.dsh_notify_remindPanel')
-    expect(cssText).toContain('.dsh_notify_remindCheck')
+    expect(cssText).toContain('[aria-selected=')
     expect(cssText).toContain('.dsh_notify_remindRow')
-    expect(cssText).toContain('grid-template-columns: 64px minmax(0, 1fr)')
+    expect(cssText).toContain('[data-side=')
     // No native select: this shell paints its popup with invisible options.
     expect(cssText).not.toContain('.dsh_notify_select')
   })
