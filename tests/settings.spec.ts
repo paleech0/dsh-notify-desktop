@@ -15,6 +15,25 @@ function memory(initial: Record<string, string> = {}): SettingsStorage & { data:
 }
 
 describe('notification settings store', () => {
+  it('opts out of subagent completions on install and upgrade without resetting other preferences', () => {
+    expect(readSettings(memory()).notifySubagentCompleted).toBe(false)
+    const previous = {
+      ...DEFAULT_SETTINGS,
+      language: 'en', mode: 'sound', notifyError: false, remindAfterMinutes: 37,
+      sounds: { ...DEFAULT_SETTINGS.sounds, completed: 'system:im' },
+      texts: { ...DEFAULT_SETTINGS.texts, completed: 't_abc123' },
+      notifySubagentCompleted: undefined,
+    }
+    const storage = memory({ [PERSIST_KEY]: JSON.stringify(previous) })
+    const store = createSettingsStore(storage)
+    expect(store.getSnapshot()).toEqual({ ...previous, notifySubagentCompleted: false })
+    store.update({ notifySubagentCompleted: true })
+    store.update({ enabled: false, notifyCompleted: false })
+    expect(readSettings(storage)).toEqual({
+      ...previous, enabled: false, notifyCompleted: false, notifySubagentCompleted: true,
+    })
+  })
+
   it('falls back to the defaults with no storage at all', () => {
     expect(readSettings(undefined)).toEqual(DEFAULT_SETTINGS)
     const store = createSettingsStore(undefined)

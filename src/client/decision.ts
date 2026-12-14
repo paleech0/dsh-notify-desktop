@@ -52,7 +52,12 @@ export function pendingEnabled(settings: NotifySettings, kind: PendingKind): boo
 
 /** What triggered this decision. */
 export type NotifyTrigger =
-  | { readonly kind: 'turn'; readonly reason: NotifyReason; readonly mnemonIdleReview?: boolean }
+  | {
+    readonly kind: 'turn'
+    readonly reason: NotifyReason
+    readonly mnemonIdleReview?: boolean
+    readonly subagent?: boolean
+  }
   | { readonly kind: 'pending'; readonly pending: PendingKind }
 
 /** The situation one turn-end reason belongs to. */
@@ -167,10 +172,14 @@ export interface DecisionInput {
 export function decideNotification(input: DecisionInput): NotifyDecision | null {
   const { settings, trigger } = input
   if (!settings.enabled) return null
-  if (trigger.kind === 'turn' && trigger.reason === 'completed'
-    && trigger.mnemonIdleReview === true && settings.silenceMnemonIdleReview) return null
   const scenario = scenarioOfTrigger(trigger)
   if (!scenarioEnabled(settings, scenario)) return null
+  if (trigger.kind === 'turn' && trigger.reason === 'completed') {
+    // Mnemon reviews have their own preference even when spawned as subagents.
+    if (trigger.mnemonIdleReview) {
+      if (settings.silenceMnemonIdleReview) return null
+    } else if (trigger.subagent && !settings.notifySubagentCompleted) return null
+  }
   // ZCode's window suppression: while the harness window is focused the user is
   // already in front of the app, so nothing toasts. 0.2.0-rc.2 exposes no
   // "currently open session" signal, so the focused window is the whole input.

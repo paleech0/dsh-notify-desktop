@@ -490,7 +490,13 @@ export function apply(ctx: ClientContext): void {
           ? null
           : decideNotification({
             settings,
-            trigger: { kind: 'turn', reason, mnemonIdleReview: projection.mnemonIdleReview === true },
+            trigger: {
+              kind: 'turn',
+              reason,
+              mnemonIdleReview: projection.mnemonIdleReview === true,
+              // Manual forks can have a parent too. Only trust DSH's explicit marker.
+              subagent: summary.origin === 'subagent',
+            },
             sessionId: id,
             focused,
             dedupeKey,

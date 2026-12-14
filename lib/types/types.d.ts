@@ -175,6 +175,8 @@ export interface NotifySettings {
     readonly legacyText: LegacyTextTemplates | null;
     readonly notifyCompleted: boolean;
     readonly silenceMnemonIdleReview: boolean;
+    /** Include successful subagent turns when completion notifications are on. */
+    readonly notifySubagentCompleted: boolean;
     readonly notifyError: boolean;
     readonly notifyAborted: boolean;
     readonly notifyBlocked: boolean;

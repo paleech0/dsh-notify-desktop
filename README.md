@@ -108,6 +108,11 @@ What "Send a test notification" raises:
 | Silence completed Mnemon idle reviews | On by default. Skips the popup and sound when an automatic Mnemon `spawn` review succeeds. The review and writeback still run, and your existing settings apply to failures, requests for input, and conversations you run yourself. |
 | Waiting on you | Waiting for approval / an answer / a plan review (each row carries an example) |
 
+Successful subagent turns are quiet by default, including after an upgrade. Turn on **Also notify when
+subagents finish** under **Completed** to use the same sound and popup text for future turns. Disabling
+Completed or the master switch preserves this preference. Errors, questions, reminders and ordinary
+forks still follow their own settings.
+
 <img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-situations-en.png" width="620" alt="Card 2, Notify me in which of these situations: the session-ends group and the waiting-on-you group">
 
 **Card 3 — Notification setup: the sound and text of each situation:**

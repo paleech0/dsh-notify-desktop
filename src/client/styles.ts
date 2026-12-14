@@ -71,6 +71,7 @@ export const cssText = `
 .dsh_notify_row { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; }
 .dsh_notify_row input[type='checkbox'] { margin-top: 2px; }
 .dsh_notify_rowText { display: flex; flex-direction: column; gap: 2px; }
+.dsh_notify_rowText > .dsh_notify_row { margin-top: 6px; }
 /* Only the checkbox and this label toggle a row; the rest of the row does not. */
 .dsh_notify_rowLabel { cursor: pointer; }
 .dsh_notify_error { color: #e5484d; font-size: 12px; line-height: 1.5; }

@@ -154,8 +154,8 @@ describe('notification settings section', () => {
       zh['settings.situations.title'],
       zh['settings.customize.title'],
     ])
-    // Master, five outcomes, automatic review silence, and three waiting kinds.
-    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(10)
+    // Master, eight situations and two completion preferences.
+    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(11)
     expect(container.querySelector<HTMLInputElement>('#dsh-notify-silence-mnemon-idle-review')?.checked).toBe(true)
     // three delivery radios
     expect(container.querySelectorAll('input[type="radio"]')).toHaveLength(3)
@@ -178,6 +178,26 @@ describe('notification settings section', () => {
     // the two libraries are collapsed by default
     expect(container.textContent).toContain(zh['settings.soundLibrary.title'])
     expect(container.textContent).toContain(zh['settings.textLibrary.title'])
+  })
+
+  it('keeps the subagent opt-in under Completed and preserves it while disabled', async () => {
+    const { container, all } = await render()
+    const master = container.querySelector<HTMLInputElement>('#dsh-notify-enabled')!
+    const parent = container.querySelector<HTMLInputElement>('#dsh-notify-notifyCompleted')!
+    const child = container.querySelector<HTMLInputElement>('#dsh-notify-notifySubagentCompleted')!
+    expect(child.labels?.[0]?.textContent).toBe('子智能体完成时也提醒')
+    expect(child.checked).toBe(false)
+    await act(async () => child.click())
+    expect(all.store.getSnapshot().notifySubagentCompleted).toBe(true)
+    for (const control of [parent, master]) {
+      await act(async () => control.click())
+      expect(child.disabled).toBe(true)
+      await act(async () => control.click())
+      expect(child.disabled).toBe(false)
+      expect(child.checked).toBe(true)
+    }
+    await act(async () => all.setLanguage('en'))
+    expect(child.labels?.[0]?.textContent).toBe('Also notify when subagents finish')
   })
 
   it('adds and removes a situation row as its switch changes', async () => {
@@ -323,7 +343,7 @@ describe('notification settings section', () => {
     // The situations are off-limits with the master off too.
     const situations = [...container.querySelectorAll('input[type="checkbox"]')]
       .filter(node => node.id.startsWith('dsh-notify-notify')) as HTMLInputElement[]
-    expect(situations).toHaveLength(8)
+    expect(situations).toHaveLength(9)
     for (const box of situations) expect(box.disabled).toBe(true)
     expect((container.querySelector('input[type="number"]') as HTMLInputElement).disabled).toBe(true)
     // The configuration surfaces stay live: both collapse headers and the add button.

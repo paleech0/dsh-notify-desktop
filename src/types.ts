@@ -244,6 +244,8 @@ export interface NotifySettings {
   readonly legacyText: LegacyTextTemplates | null
   readonly notifyCompleted: boolean
   readonly silenceMnemonIdleReview: boolean
+  /** Include successful subagent turns when completion notifications are on. */
+  readonly notifySubagentCompleted: boolean
   readonly notifyError: boolean
   readonly notifyAborted: boolean
   readonly notifyBlocked: boolean
@@ -303,6 +305,7 @@ export const DEFAULT_SETTINGS: NotifySettings = Object.freeze({
   legacyText: null,
   notifyCompleted: true,
   silenceMnemonIdleReview: true,
+  notifySubagentCompleted: false,
   notifyError: true,
   notifyAborted: false,
   notifyBlocked: true,

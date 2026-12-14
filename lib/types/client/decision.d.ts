@@ -25,6 +25,7 @@ export type NotifyTrigger = {
     readonly kind: 'turn';
     readonly reason: NotifyReason;
     readonly mnemonIdleReview?: boolean;
+    readonly subagent?: boolean;
 } | {
     readonly kind: 'pending';
     readonly pending: PendingKind;

@@ -30,6 +30,7 @@ export declare const zh: {
     readonly 'settings.scenario.text': "文本";
     readonly 'settings.scenario.preview': "预览效果";
     readonly 'settings.scenario.completed': "正常完成";
+    readonly 'settings.subagentCompleted': "子智能体完成时也提醒";
     readonly 'settings.scenario.error': "出错";
     readonly 'settings.scenario.aborted': "被中止";
     readonly 'settings.scenario.blocked': "被阻塞";
@@ -204,6 +205,7 @@ export declare const en: {
     'settings.scenario.text': string;
     'settings.scenario.preview': string;
     'settings.scenario.completed': string;
+    'settings.subagentCompleted': string;
     'settings.scenario.error': string;
     'settings.scenario.aborted': string;
     'settings.scenario.blocked': string;

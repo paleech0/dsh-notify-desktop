@@ -32,6 +32,7 @@ describe('notification contract', () => {
       legacyText: null,
       notifyCompleted: true,
       silenceMnemonIdleReview: true,
+      notifySubagentCompleted: false,
       notifyError: true,
       notifyAborted: false,
       notifyBlocked: true,

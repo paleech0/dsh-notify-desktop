@@ -93,6 +93,7 @@ function Toggle(props: {
   checked: boolean
   label: string
   desc?: string
+  children?: ReactNode
   disabled?: boolean
   onChange: (checked: boolean) => void
 }): ReactElement {
@@ -110,6 +111,7 @@ function Toggle(props: {
       <div className="dsh_notify_rowText">
         <label className="dsh_notify_rowLabel" htmlFor={props.id}>{props.label}</label>
         {props.desc === undefined ? null : <span className="dsh_notify_rowDesc">{props.desc}</span>}
+        {props.children}
       </div>
     </div>
   )
@@ -560,7 +562,17 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
               onChange={checked => {
                 props.set({ [entry.field]: checked } as Partial<NotifySettings>)
               }}
-            />
+            >
+              {entry.scenario === 'completed' && (
+                <Toggle
+                  id="dsh-notify-notifySubagentCompleted"
+                  checked={settings.notifySubagentCompleted}
+                  disabled={!formEnabled || !settings.notifyCompleted}
+                  label={t('settings.subagentCompleted')}
+                  onChange={notifySubagentCompleted => props.set({ notifySubagentCompleted })}
+                />
+              )}
+            </Toggle>
           ))}
           <Toggle
             id="dsh-notify-silence-mnemon-idle-review"

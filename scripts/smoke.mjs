@@ -13,6 +13,7 @@ const host = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
 
 /** What the release notes promise, as a fact about the shipped bytes. */
 const checks = [
+  ['client: subagent completion preference', client.includes('notifySubagentCompleted') && client.includes('子智能体完成时也提醒')],
   ['client: empty custom-sound copy', client.includes('展开下方的 自定义音效 以添加音效')],
   ['client: author sounds in English', client.includes('Task completed') && client.includes('Task failed')],
   ['client: author sounds in Chinese', client.includes('任务正常结束')],
