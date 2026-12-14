@@ -45,7 +45,7 @@ import { AUMID_OVERRIDE_ENV, aumidCandidates, parseAumidLine } from './aumid.ts'
 import { notifyProjection } from './projection.ts'
 import { deleteChannel, readChannels, saveChannel } from './channels-store.ts'
 import { publicChannel } from './channels.ts'
-import { dispatchChannels, sendToChannel } from './channel-send.ts'
+import { dispatchChannels, sendToChannel, testAllChannels } from './channel-send.ts'
 import type { PushMessage } from './channels.ts'
 
 /** Cordis plugin name (the Loader entry and the client bundle id). */
@@ -941,7 +941,15 @@ function handleChannels(req: IncomingMessage, res: ServerResponse): void {
         : { ok: false, problem: result.problem }))
       return
     }
-    const result = saveChannel(root, parsed.value.channel)
+    // The renderer posts `clearKeys` at the top level of the save envelope, but
+    // `saveChannel` reads it from the channel candidate it is given. Fold the
+    // top-level `clearKeys` into the candidate so the explicit "clear secret"
+    // action actually reaches `candidateOf` — the UI's clear request was
+    // silently dropped before, and `withPreservedSecrets` restored the old value.
+    const channelData = parsed.value.clearKeys === undefined || !isObject(parsed.value.channel)
+      ? parsed.value.channel
+      : { ...parsed.value.channel, clearKeys: parsed.value.clearKeys }
+    const result = saveChannel(root, channelData)
     note('save channel: ' + (result.ok ? result.channel.id : result.problem))
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify(result.ok
@@ -1014,8 +1022,12 @@ function handleTestPush(req: IncomingMessage, res: ServerResponse): void {
     const id = typeof parsed.value.id === 'string' ? parsed.value.id : ''
     const message = testPushMessage()
     const channels = readChannels(appDataRoot())
+    // Test-all selects on `enabled` alone and bypasses the production scenario
+    // whitelist: a channel configured only for `error` must still be reachable
+    // by "test all enabled channels". The single-channel test below keeps its
+    // explicit behaviour (it reaches a disabled channel the user picked).
     const task = id === ''
-      ? dispatchChannels(channels, message)
+      ? testAllChannels(channels, message)
       : (() => {
         const target = channels.find(channel => channel.id === id)
         // A single test reaches a disabled channel too, so the user can verify it
@@ -1382,8 +1394,17 @@ function handleHostToast(req: IncomingMessage, res: ServerResponse): void {
     return
   }
   let body = ''
+  // `setEncoding('utf8')` makes Node decode each incoming Buffer through a
+  // `StringDecoder`, so a multi-byte UTF-8 character split across two HTTP
+  // chunks is reassembled correctly — appending `String(chunk)` per Buffer
+  // independently would mangle Chinese text and diagnostics. The size limit
+  // stays a character budget; a chunk larger than the remaining budget is
+  // truncated to it rather than allowed to overflow.
+  req.setEncoding('utf8')
   req.on('data', chunk => {
-    if (body.length < 8192) body += String(chunk)
+    if (body.length >= 8192) return
+    body += String(chunk)
+    if (body.length > 8192) body = body.slice(0, 8192)
   })
   req.on('end', () => {
     try {
@@ -1565,8 +1586,14 @@ function handleReport(req: IncomingMessage, res: ServerResponse): void {
     return
   }
   let body = ''
+  // Same `StringDecoder` requirement as `handleHostToast`: a multi-byte UTF-8
+  // character split across chunks must be decoded as one unit, and the size
+  // budget must hold even when one chunk is larger than what remains.
+  req.setEncoding('utf8')
   req.on('data', chunk => {
-    if (body.length < 2048) body += String(chunk)
+    if (body.length >= 2048) return
+    body += String(chunk)
+    if (body.length > 2048) body = body.slice(0, 2048)
   })
   req.on('end', () => {
     const stamp = new Date().toISOString().slice(11, 19)

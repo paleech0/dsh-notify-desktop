@@ -5,6 +5,7 @@ import {
   ChannelBuildError,
   dispatchChannels,
   sendToChannel,
+  testAllChannels,
   type FetchLike,
 } from '../src/channel-send.ts'
 import { detectChannelValue, type ChannelConfig, type ChannelType, type PushMessage } from '../src/channels.ts'
@@ -438,5 +439,84 @@ describe('SMTP validation and cancellation', () => {
     // wecom check is synchronous, so this returns ok; the test documents that a
     // synchronous check inside the deadline still succeeds.
     expect(r.ok).toBe(true)
+  })
+})
+
+describe('test-all dispatch — bypasses the production scenario filter', () => {
+  const testMsg: PushMessage = { ...message, scenario: 'test' }
+
+  it('tests an enabled channel with no scenario filter', async () => {
+    const receipts = await testAllChannels([ch('slack', { url: 'https://hooks.slack/x' })], testMsg, { fetchImpl: stubFetch(200, 'ok') })
+    expect(receipts).toHaveLength(1)
+    expect(receipts[0]?.ok).toBe(true)
+  })
+
+  it('tests an enabled channel configured only for error', async () => {
+    const receipts = await testAllChannels([ch('slack', { url: 'https://hooks.slack/x' }, { scenarios: ['error'] })], testMsg, { fetchImpl: stubFetch(200, 'ok') })
+    expect(receipts).toHaveLength(1)
+    expect(receipts[0]?.ok).toBe(true)
+  })
+
+  it('tests an enabled channel configured only for approval', async () => {
+    const receipts = await testAllChannels([ch('slack', { url: 'https://hooks.slack/x' }, { scenarios: ['approval'] })], testMsg, { fetchImpl: stubFetch(200, 'ok') })
+    expect(receipts).toHaveLength(1)
+    expect(receipts[0]?.ok).toBe(true)
+  })
+
+  it('excludes disabled channels from test-all', async () => {
+    const receipts = await testAllChannels([
+      ch('slack', { url: 'https://hooks.slack/a' }, { id: 'ch_a', enabled: true }),
+      ch('slack', { url: 'https://hooks.slack/b' }, { id: 'ch_b', enabled: false }),
+    ], testMsg, { fetchImpl: stubFetch(200, 'ok') })
+    expect(receipts).toHaveLength(1)
+    expect(receipts[0]?.id).toBe('ch_a')
+  })
+
+  it('isolates a failing channel and still tests the others', async () => {
+    const fetchImpl: FetchLike = async url => {
+      if (url.includes('/a')) return { status: 500, text: async () => 'boom' }
+      return { status: 200, text: async () => 'ok' }
+    }
+    const receipts = await testAllChannels([
+      ch('slack', { url: 'https://hooks.slack/a' }, { id: 'ch_a' }),
+      ch('slack', { url: 'https://hooks.slack/b' }, { id: 'ch_b' }),
+    ], testMsg, { fetchImpl })
+    expect(receipts).toHaveLength(2)
+    expect(receipts.find(r => r.id === 'ch_a')?.ok).toBe(false)
+    expect(receipts.find(r => r.id === 'ch_b')?.ok).toBe(true)
+  })
+
+  it('returns one receipt per attempted channel', async () => {
+    const seen: string[] = []
+    const fetchImpl: FetchLike = async url => {
+      seen.push(url)
+      return { status: 200, text: async () => 'ok' }
+    }
+    const channels = [
+      ch('slack', { url: 'https://hooks.slack/a' }, { id: 'ch_a' }),
+      ch('slack', { url: 'https://hooks.slack/b' }, { id: 'ch_b' }),
+      ch('slack', { url: 'https://hooks.slack/c' }, { id: 'ch_c' }),
+    ]
+    const receipts = await testAllChannels(channels, testMsg, { fetchImpl })
+    expect(receipts).toHaveLength(3)
+    expect(seen).toHaveLength(3)
+  })
+
+  it('keeps production dispatch scoped to the scenario whitelist', async () => {
+    // The counterpart: `dispatchChannels` must still skip a channel whose
+    // whitelist does not include the message scenario.
+    const seen: string[] = []
+    const fetchImpl: FetchLike = async url => {
+      seen.push(url)
+      return { status: 200, text: async () => '{"errcode":0}' }
+    }
+    const channels = [
+      ch('wecom', { key: 'k' }, { id: 'ch_a', scenarios: ['error'] }),
+      ch('wecom', { key: 'k' }, { id: 'ch_b' }),
+    ]
+    const receipts = await dispatchChannels(channels, message, { fetchImpl })
+    expect(receipts).toHaveLength(1)
+    expect(receipts[0]?.id).toBe('ch_b')
+    expect(seen).toHaveLength(1)
   })
 })

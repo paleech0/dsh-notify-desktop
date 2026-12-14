@@ -1038,3 +1038,27 @@ export async function dispatchChannels(
     channel.enabled && (channel.scenarios.length === 0 || channel.scenarios.includes(message.scenario)))
   return Promise.all(enabled.map(channel => sendToChannel(channel, message, options)))
 }
+
+/**
+ * Deliver the fixed test message to every enabled channel, bypassing the
+ * production scenario filter.
+ *
+ * "Test all enabled channels" must reach a channel that is configured only for
+ * `error` / `approval` / another specific scenario — the test message's
+ * `scenario: 'test'` is not an ordinary notification scenario, so routing it
+ * through {@link dispatchChannels} would skip such a channel. Test dispatch and
+ * production dispatch are intentionally separate semantics: production keeps
+ * its scenario whitelist, the test run selects on `enabled` alone.
+ * @param channels - the channel list.
+ * @param message - the fixed test message.
+ * @param options - fetch/timeout/clock/smtp seams.
+ * @returns one receipt per attempted channel.
+ */
+export async function testAllChannels(
+  channels: readonly ChannelConfig[],
+  message: PushMessage,
+  options: DispatchOptions = {},
+): Promise<ChannelReceipt[]> {
+  const enabled = channels.filter(channel => channel.enabled)
+  return Promise.all(enabled.map(channel => sendToChannel(channel, message, options)))
+}

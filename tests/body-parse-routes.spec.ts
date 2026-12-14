@@ -293,6 +293,55 @@ describe('test-push route — no accidental test-all', () => {
     expect(status).toBe(200)
     expect((payload as { receipts?: unknown[] }).receipts).toEqual([])
   })
+
+  it('test-all reaches an enabled channel even when its scenario filter excludes normal events', async () => {
+    // A channel configured only for `error` must still be tested by "test all
+    // enabled channels": the test run selects on `enabled` alone and bypasses
+    // the production scenario whitelist. The route's `sendToChannel` uses
+    // `globalThis.fetch`, so stub it and record whether the channel was hit.
+    await post(routes, CHANNELS_ROUTE, JSON.stringify({
+      action: 'save',
+      channel: { type: 'slack', enabled: true, label: 's', fields: { url: 'https://hooks.slack/x' }, scenarios: ['error'] },
+    }))
+    const seen: string[] = []
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = (async (url: unknown) => {
+      seen.push(String(url))
+      return { status: 200, text: async () => 'ok' }
+    }) as unknown as typeof fetch
+    try {
+      const { status, payload } = await post(routes, TEST_PUSH_ROUTE, '{}')
+      expect(status).toBe(200)
+      const receipts = (payload as { receipts?: Array<{ ok?: boolean }> }).receipts ?? []
+      expect(receipts).toHaveLength(1)
+      expect(receipts[0]?.ok).toBe(true)
+      expect(seen).toHaveLength(1)
+      expect(seen[0]).toContain('hooks.slack')
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  it('excludes disabled channels from test-all at the route', async () => {
+    await post(routes, CHANNELS_ROUTE, JSON.stringify({
+      action: 'save',
+      channel: { type: 'slack', enabled: false, label: 'off', fields: { url: 'https://hooks.slack/off' }, scenarios: [] },
+    }))
+    const seen: string[] = []
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = (async (url: unknown) => {
+      seen.push(String(url))
+      return { status: 200, text: async () => 'ok' }
+    }) as unknown as typeof fetch
+    try {
+      const { status, payload } = await post(routes, TEST_PUSH_ROUTE, '{}')
+      expect(status).toBe(200)
+      expect((payload as { receipts?: unknown[] }).receipts).toEqual([])
+      expect(seen).toHaveLength(0)
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
 })
 
 describe('every body route answers exactly once', () => {
@@ -372,5 +421,123 @@ describe('sound CRUD routes — object-shaped bodies only', () => {
       expect(res.writes).toBe(1)
       expect(res.ended).toBe(true)
     }
+  })
+})
+
+describe('channels route — secret-clear data flow (top-level clearKeys)', () => {
+  /** Save a Telegram channel through the real route and return its id. */
+  async function saveTelegram(fields: Record<string, string>, clearKeys?: Record<string, boolean>, id?: string): Promise<{ id: string; payload: { channel?: { id?: string; secretConfigured?: Record<string, boolean>; fields?: Record<string, string> } } }> {
+    const body = {
+      action: 'save',
+      channel: { id, type: 'telegram', enabled: true, label: 'tg', fields, scenarios: [] },
+      ...(clearKeys === undefined ? {} : { clearKeys }),
+    }
+    const { status, payload } = await post(routes, CHANNELS_ROUTE, JSON.stringify(body))
+    if (status !== 200) throw new Error('save failed: ' + String(status))
+    const savedId = (payload as { channel?: { id?: string } })?.channel?.id ?? id ?? ''
+    return { id: savedId, payload: payload as never }
+  }
+
+  it('clears an existing secret when the top-level clearKeys names it', async () => {
+    // 1. Create a channel with a stored secret.
+    const { id } = await saveTelegram({ botToken: 'old-token', chatId: '123' })
+    // 2. Save again with the UI's top-level clearKeys format and an empty field.
+    const { payload } = await saveTelegram({ botToken: '', chatId: '123' }, { botToken: true }, id)
+    // 3. The persisted value is actually empty (not restored from storage).
+    const stored = readChannels(root).find(channel => channel.id === id)
+    expect(stored?.fields['botToken']).toBe('')
+    // 4. The public view reports the secret is no longer configured.
+    expect(payload.channel?.secretConfigured?.['botToken']).toBe(false)
+    // 5. The response carries no secret value at all.
+    expect(payload.channel?.fields?.['botToken']).toBeUndefined()
+  })
+
+  it('keeps the old secret on an ordinary blank edit (no clear request)', async () => {
+    const { id } = await saveTelegram({ botToken: 'old-token', chatId: '123' })
+    const { payload } = await saveTelegram({ botToken: '', chatId: '123' }, undefined, id)
+    const stored = readChannels(root).find(channel => channel.id === id)
+    expect(stored?.fields['botToken']).toBe('old-token')
+    expect(payload.channel?.secretConfigured?.['botToken']).toBe(true)
+  })
+
+  it('replaces a secret with a new non-empty value', async () => {
+    const { id } = await saveTelegram({ botToken: 'old-token', chatId: '123' })
+    await saveTelegram({ botToken: 'new-token', chatId: '123' }, undefined, id)
+    const stored = readChannels(root).find(channel => channel.id === id)
+    expect(stored?.fields['botToken']).toBe('new-token')
+  })
+
+  it('does not let clearKeys bypass a required non-secret field', async () => {
+    // Telegram chatId is required and not a secret: clearing it must still be
+    // refused — the field stays required even when named in clearKeys. The
+    // route carries the refusal in the body (`ok:false`, `problem:'fields'`),
+    // per the route's established 200-with-business-error convention.
+    const { id } = await saveTelegram({ botToken: 'old-token', chatId: '123' })
+    const { status, payload } = await post(routes, CHANNELS_ROUTE, JSON.stringify({
+      action: 'save',
+      channel: { id, type: 'telegram', enabled: true, label: 'tg', fields: { botToken: '', chatId: '' }, scenarios: [] },
+      clearKeys: { chatId: true },
+    }))
+    expect(status).toBe(200)
+    expect((payload as { ok?: boolean }).ok).toBe(false)
+    expect((payload as { problem?: string }).problem).toBe('fields')
+  })
+
+  it('clearing a required secret follows the deliberate-clear semantics', async () => {
+    // A required secret named in clearKeys is exempt from the required check,
+    // so the save succeeds and the value is genuinely empty.
+    const { id } = await saveTelegram({ botToken: 'old-token', chatId: '123' })
+    const { status, payload } = await post(routes, CHANNELS_ROUTE, JSON.stringify({
+      action: 'save',
+      channel: { id, type: 'telegram', enabled: true, label: 'tg', fields: { botToken: '', chatId: '123' }, scenarios: [] },
+      clearKeys: { botToken: true },
+    }))
+    expect(status).toBe(200)
+    const stored = readChannels(root).find(channel => channel.id === id)
+    expect(stored?.fields['botToken']).toBe('')
+    expect((payload as { channel?: { secretConfigured?: Record<string, boolean> } }).channel?.secretConfigured?.['botToken']).toBe(false)
+  })
+
+  it('preserves a credential-bearing endpoint field when it is not cleared', async () => {
+    // Telegram apiBase may embed a credential (`https://user:pass@host`); an
+    // edit that leaves it blank keeps the stored value unless cleared.
+    const { id } = await saveTelegram({ botToken: 'old-token', chatId: '123', apiBase: 'https://user:pass@host' })
+    await saveTelegram({ botToken: 'old-token', chatId: '123', apiBase: '' }, undefined, id)
+    const stored = readChannels(root).find(channel => channel.id === id)
+    expect(stored?.fields['apiBase']).toBe('https://user:pass@host')
+  })
+
+  it('clears a credential-bearing endpoint field on request', async () => {
+    const { id } = await saveTelegram({ botToken: 'old-token', chatId: '123', apiBase: 'https://user:pass@host' })
+    const { status } = await post(routes, CHANNELS_ROUTE, JSON.stringify({
+      action: 'save',
+      channel: { id, type: 'telegram', enabled: true, label: 'tg', fields: { botToken: 'old-token', chatId: '123', apiBase: '' }, scenarios: [] },
+      clearKeys: { apiBase: true },
+    }))
+    expect(status).toBe(200)
+    const stored = readChannels(root).find(channel => channel.id === id)
+    expect(stored?.fields['apiBase']).toBe('')
+  })
+
+  it('ignores a clearKeys entry for an unknown key', async () => {
+    const { id } = await saveTelegram({ botToken: 'old-token', chatId: '123' })
+    const { status } = await post(routes, CHANNELS_ROUTE, JSON.stringify({
+      action: 'save',
+      channel: { id, type: 'telegram', enabled: true, label: 'tg', fields: { botToken: '', chatId: '123' }, scenarios: [] },
+      clearKeys: { bogus: true },
+    }))
+    expect(status).toBe(200)
+    // Unknown key does not clear the real secret; the blank field preserves it.
+    const stored = readChannels(root).find(channel => channel.id === id)
+    expect(stored?.fields['botToken']).toBe('old-token')
+  })
+
+  it('leaves secret values out of the persisted public view', async () => {
+    await saveTelegram({ botToken: 'old-token', chatId: '123' })
+    const { status, payload } = await post(routes, CHANNELS_ROUTE, '{"action":"save","channel":{"type":"telegram","enabled":true,"label":"tg","fields":{"botToken":"new","chatId":"123"},"scenarios":[]}}')
+    expect(status).toBe(200)
+    const fields = (payload as { channel?: { fields?: Record<string, string> } }).channel?.fields ?? {}
+    expect(fields['botToken']).toBeUndefined()
+    expect(fields['chatId']).toBe('123')
   })
 })
