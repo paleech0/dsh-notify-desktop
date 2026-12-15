@@ -449,6 +449,15 @@ export function apply(ctx: ClientContext): void {
     const now = Date.now()
     const focused = isFocused()
     const sessionOrigin = ask.sessionOrigin ?? (isSubagentSession(ask.sessionId) ? 'subagent' : undefined)
+    // DSH rejects human-interaction requests from delegated children. An
+    // accidental `ask_user_question` from a subagent therefore never becomes
+    // answerable: the projection only shows it as pending for a moment before
+    // the error arrives. Do not toast or start a reminder for that phantom ask;
+    // this is not a user preference, so exemptions cannot override it.
+    if (sessionOrigin === 'subagent' && ask.kind === 'question') {
+      report('pending ' + ask.kind + ' ' + ask.requestId + ' (' + ask.source + ') -> suppressed (subagent question unavailable)')
+      return
+    }
     const viewed = viewedSessionIdsOf(sessions.list.getSnapshot() as unknown as { byId: Readonly<Record<string, unknown>> })
     const exempt = isExempt(settings.exemptions, ask.sessionId)
     // The `silent` gear drops a non-exempt child's waits entirely: no toast, and

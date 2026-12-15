@@ -387,6 +387,27 @@ describe('tick() integration — multi-level parallel subagents (quiet / silent 
     h.dispose()
   })
 
+  it('does not turn a rejected subagent ask_user_question into a phantom waiting toast', () => {
+    // DSH rejects ask_user_question calls whose agent is a delegated child. The
+    // projection briefly reports the tool as pending before that error arrives;
+    // it must never become a user-visible 'Waiting for an answer' toast.
+    seedSettings({ subagentMode: 'quiet' })
+    const h = mount()
+    h.publish([
+      { id: 'root', projection: proj({ turn: 0 }) },
+      { id: 'child', origin: 'subagent', projection: proj({ turn: 0, pending: [] }) },
+    ])
+    h.publish([
+      { id: 'root', projection: proj({ turn: 0 }) },
+      { id: 'child', origin: 'subagent', projection: proj({
+        turn: 0,
+        pending: [{ kind: 'question', requestId: 'call-1', summary: '子代理请求测试' }],
+      }) },
+    ])
+    expect(h.toast).not.toHaveBeenCalled()
+    h.dispose()
+  })
+
   it('G: silent drops every subagent signal — turn and approval', () => {
     seedSettings({ subagentMode: 'silent' })
     const h = mount()

@@ -4,10 +4,18 @@
 
 Native Windows notifications for the DSH desktop app. When a session finishes, fails, or stops to ask you something, you get a toast with the sound and text chosen for that situation; click it and the DSH window comes back to the front.
 
+## What's new in 0.3.2
+
+A bug-fix release for automatic notifications while DSH is in the foreground.
+
+- **Background sessions can notify again while DSH is focused.** Allowed notifications for a session other than the viewed one (or for a waiting subagent) were sent through the renderer's `new Notification()`, which on DSH desktop 0.3.0-rc.2 reported creation but raised nothing. They now go through the host Windows toast channel first; the renderer is only the fallback when the host cannot be reached.
+- **Rejected subagent questions no longer produce a phantom "waiting for an answer" toast.** DSH does not let a delegated subagent ask you a direct question and immediately rejects the call, but its brief pending state could still trigger a notification. Question-kind pending entries from subagent sessions are now suppressed; subagent approvals are unaffected.
+- **Full-screen note.** When DSH covers the complete display, Windows treats it as a full-screen app and files toast banners in the notification centre only; the sound still plays. Keep DSH in a window if you want banners while it is focused. This is a Windows limitation, not a plugin setting.
+
 ## What's new in 0.3.1
 
 - **Choose which sessions can notify you.** Card 1 now has three rules: **The session you are viewing** — *Don't notify while viewing; notify in the background* (default), *Never notify*, or *Always notify*; **Subagent sessions** — *Never notify*, *Silent on finish, notify while waiting* (default), or *Notify like the main session*; and **Temporary exemptions**. (First viewed-session policy from @takomitkm's PR #2; this tracking and the three-way choice are new here.)
-- **A delegation no longer turns into a chorus of subagent toasts.** Subagent finishes are silent by default; approvals, questions and the reminder still notify. Only sessions DSH marks as subagents are affected — ordinary conversations and forks you make yourself notify as before. (Gears from @takomitkm's PR #2.)
+- **A delegation no longer turns into a chorus of subagent toasts.** Subagent finishes are silent by default; approvals and the reminder still notify (DSH does not permit direct subagent questions; 0.3.2 removes the transient false toast they could cause). Only sessions DSH marks as subagents are affected — ordinary conversations and forks you make yourself notify as before. (Gears from @takomitkm's PR #2.)
 - **Temporary exemptions for any session.** Pick a session and 1–99 finished turns (default 3). For those turns it notifies even if you are viewing it or its subagent setting keeps finished turns quiet. Each finished turn uses one, even when no toast was shown; approvals, questions and reminders do not use them. When they run out, the normal rules return. The master switch and the situation switches always apply. The picker searches sessions across workspaces, groups them as **Ungrouped** or by workspace, and shows the parent/subagent hierarchy with badges, a parent line and indentation.
 - **Waits hold up better on DSH 0.3.** Timed questions that stay answerable after the tool returns keep their pending state and reminder; waits keep their original clock, notified state and repeat interval across a reconnect or restart, and late poll responses are ignored. Questions with the same wording still notify separately, reused question ids no longer collide, and approvals and plan reviews keep their own situation. (Adapted from @ATRI-KWAII's PR #7; approval-kind handling from @takomitkm's PR #2.)
 - **Toasts keep the app's name and icon.** At startup the plugin registers its own notification identity with the name **DeepSeek Harness** and the icon already installed with DSH. It never writes DSH's own ids or replaces an existing usable value, and if registration is refused the previous identity fallback still works. The diagnostics endpoint reports what registration did. (Identity-registration and diagnostics idea from @Jimzjy's PR #3; adapted to a plugin-owned id, the installed icon and bounded, verified writes.)
@@ -18,7 +26,7 @@ Native Windows notifications for the DSH desktop app. When a session finishes, f
 
 The plugin watches the sessions in the DSH window and raises a toast for nine situations: a turn ends normally, errors, is aborted, is blocked or hits the token limit; the app is waiting for an approval, an answer or a plan review; or a wait has gone past the reminder delay.
 
-The session you are viewing can stay quiet while you look at it and notify once you switch away; subagents are quiet when a finished turn would otherwise toast; and a temporary exemption lets a chosen session notify through those rules for a set number of turns. Other sessions still notify while DSH has focus. Each event still fires once (3-second de-duplication).
+The session you are viewing can stay quiet while you look at it and notify once you switch away; subagents are quiet when a finished turn would otherwise toast; and a temporary exemption lets a chosen session notify through those rules for a set number of turns. Other sessions still notify while DSH has focus when it is not covering the full display (Windows then files banners in the notification centre only). Each event still fires once (3-second de-duplication).
 
 Every situation has its own sound and text. Sounds come from Windows, the `sounds/` files shipped with the plugin, or files you import; texts are the built-in wording or your own. Delivery is one of three modes: toast + sound, toast only (silent), sound only (no toast). The plugin's own interface and popup text are bilingual, either pinned or following DSH. Clicking a toast raises the window; it does not jump to the session.
 
@@ -117,14 +125,14 @@ The wording is stored in `%LOCALAPPDATA%\dsh-notify\templates\templates.json` (u
 
 | | |
 |---|---|
-| Verified on | DSH desktop **0.3.0-rc.2** (plugin 0.3.1, 2026-12-15): typecheck, 32 test files / 306 tests, build and smoke are green; the final build loads, and the plugin's toast identity, test-notification tag and preview title were exercised on this runtime ([identity and tag evidence](docs/acceptance/2026-12-15-dsh-0.3.0-rc.2-toast-identity.md)). The real unfocused turn-end end-to-end was last verified on 0.2.2-rc.3 ([evidence](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)) |
+| Verified on | DSH desktop **0.3.0-rc.2** (plugin 0.3.2, 2026-12-15): typecheck, 32 test files / 308 tests, build and smoke are green; the final build loads, and the plugin's toast identity, test-notification tag and preview title were exercised on this runtime ([identity and tag evidence](docs/acceptance/2026-12-15-dsh-0.3.0-rc.2-toast-identity.md)). The real unfocused turn-end end-to-end was last verified on 0.2.2-rc.3 ([evidence](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)) |
 | Declared range | `^0.3.0-rc.1` in the top-level `engines.dsh`. The loader accepts the whole 0.3 line, prereleases included, but only the version above is tested; 0.2.x is outside the range |
 | Platform | Windows desktop profile only; the web profile has no toast channel and is untested |
 
 The compatibility claim lives in the top-level `engines.dsh` (the field the loader reads first) and is mirrored in `peerDependencies`. The loader ignores a nested `dsh.engines`, which is where 0.2.x declared the range, so 0.3.0 skipped the bundle. On another runtime, grant an exemption:
 
 ```powershell
-dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.3.1 --dsh-version <your-version> --accept-risk
+dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.3.2 --dsh-version <your-version> --accept-risk
 ```
 
 ## How it works

@@ -4,6 +4,13 @@ All notable changes to this plugin are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.2] - 2026-12-15
+
+### Fixed
+
+- **Allowed automatic notifications now use the host toast channel while DSH is focused.** `showToast()` previously picked the renderer's `new Notification()` whenever the window had focus. On DSH desktop 0.3.0-rc.2 that path reports `toast created perm=granted` but emits neither `onshow` nor `onerror` and records nothing in the Windows notification database, so a background ordinary session's completion or a waiting subagent produced no toast. Allowed notifications now go through the host route first; the renderer path remains only as the fallback when the host request cannot be dispatched. (Windows still suppresses banners when DSH covers the full screen; the notification is then filed in the notification centre and the configured sound plays.)
+- **Rejected subagent questions no longer produce a phantom "Waiting for an answer" notification.** DSH rejects `ask_user_question` calls made by delegated subagents. The projection briefly reported that pending call before the error arrived, which could raise a toast and start a reminder for a request the user could never answer. Question-kind pending entries from subagent sessions are now ignored for notification purposes; real subagent approvals keep their `approval` kind and remain unaffected.
+
 ## [0.3.1] - 2026-12-15
 
 ### Added
