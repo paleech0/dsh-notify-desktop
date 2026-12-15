@@ -4,7 +4,7 @@ All notable changes to this plugin are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.1] - 2026-12-15
 
 ### Added
 
@@ -36,6 +36,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 These reminder and UI fixes were adapted from [PR #7](https://github.com/paleech0/dsh-notify-desktop/pull/7) by @ATRI-KWAII. Thank you for the careful DSH 0.3 investigation and tests; the selected parts were adapted to this branch's viewed-session, subagent-gear and exemption design.
 - **Viewed-session tracking no longer monkey-patches `openSession`**, so disabling or reloading the plugin leaves no wrapper behind, and the OS-level foreground answer is primed at startup.
+- **Temporary-exemption copy no longer mentions the removed automatic-review silence switch.** The Chinese and English setting descriptions now name only the master and situation switches that still apply.
 
 ### Changed
 

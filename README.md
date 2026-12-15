@@ -2,62 +2,27 @@
 
 [![npm](https://img.shields.io/npm/v/dsh-notify-desktop.svg)](https://www.npmjs.com/package/dsh-notify-desktop) · [中文文档](README.zh.md) · English
 
-Windows toast notifications for the DSH desktop app. A session finishes, fails, or stops to ask you
-something — you get a native notification with a sound and a piece of text chosen for that situation, and
-clicking it brings the DSH window back to the front.
+Native Windows notifications for the DSH desktop app. When a session finishes, fails, or stops to ask you something, you get a toast with the sound and text chosen for that situation; click it and the DSH window comes back to the front.
 
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-en.png" width="620" alt="Card 1, Desktop notifications: the language switch in the top-right corner, the master switch, the test notification and the delivery mode">
+## What's new in 0.3.1
 
-## What's new in 0.2.5
+- **Choose which sessions can notify you.** Card 1 now has three rules: **The session you are viewing** — *Don't notify while viewing; notify in the background* (default), *Never notify*, or *Always notify*; **Subagent sessions** — *Never notify*, *Silent on finish, notify while waiting* (default), or *Notify like the main session*; and **Temporary exemptions**. (First viewed-session policy from @takomitkm's PR #2; this tracking and the three-way choice are new here.)
+- **A delegation no longer turns into a chorus of subagent toasts.** Subagent finishes are silent by default; approvals, questions and the reminder still notify. Only sessions DSH marks as subagents are affected — ordinary conversations and forks you make yourself notify as before. (Gears from @takomitkm's PR #2.)
+- **Temporary exemptions for any session.** Pick a session and 1–99 finished turns (default 3). For those turns it notifies even if you are viewing it or its subagent setting keeps finished turns quiet. Each finished turn uses one, even when no toast was shown; approvals, questions and reminders do not use them. When they run out, the normal rules return. The master switch and the situation switches always apply. The picker searches sessions across workspaces, groups them as **Ungrouped** or by workspace, and shows the parent/subagent hierarchy with badges, a parent line and indentation.
+- **Waits hold up better on DSH 0.3.** Timed questions that stay answerable after the tool returns keep their pending state and reminder; waits keep their original clock, notified state and repeat interval across a reconnect or restart, and late poll responses are ignored. Questions with the same wording still notify separately, reused question ids no longer collide, and approvals and plan reviews keep their own situation. (Adapted from @ATRI-KWAII's PR #7; approval-kind handling from @takomitkm's PR #2.)
+- **Toasts keep the app's name and icon.** At startup the plugin registers its own notification identity with the name **DeepSeek Harness** and the icon already installed with DSH. It never writes DSH's own ids or replaces an existing usable value, and if registration is refused the previous identity fallback still works. The diagnostics endpoint reports what registration did. (Identity-registration and diagnostics idea from @Jimzjy's PR #3; adapted to a plugin-owned id, the installed icon and bounded, verified writes.)
+- **Titles identify the session, workspace and kind.** The default title is one line: `[Subagent · ]Session · Workspace · Status`. A 50-unit display-width budget keeps it from wrapping into the reply summary; a field that does not fit ends in `....`. Custom titles can use the new `{session}` and `{type}` placeholders (`{会话}` / `{类型}`).
+- **Smaller fixes and cleanup.** The Notifications entry in Settings gets a bell icon; the exemption picker flips above its trigger and limits its height when space is tight; keyboard focus rings are visible. Each test notification now gets a fresh Windows tag, so an older entry no longer swallows the new banner. Chunked UTF-8 request bodies decode correctly, malformed JSON is rejected cleanly, and the test button ignores rapid clicks. The Mnemon-only idle-review silence switch is gone; the general subagent rules cover automatic reviews. (Bell and picker ideas from @ATRI-KWAII's PR #7; request-body and test-button fixes from @takomitkm's PR #2.)
 
-- **Three reminder styles.** After "waiting longer than N minutes" you can now choose **Once**, **Repeat** (nudge every
-  M minutes until the wait is answered), or **Stay on screen** — a single toast that remains visible until you dismiss
-  it, with the sound played once. Once remains the default, so existing settings are unchanged.
-- **Custom sounds can be renamed**, Chinese names included.
-- **Non-wav custom sounds play again** (fixed in 0.2.4).
-- **The shipped author sounds follow the interface language**: English shows Task completed, not the Chinese file name.
-- **The reminder style select matches the delay field** and sits in the same column; an imported sound is laid out on
-  two lines so a long file name no longer squeezes its buttons into one block.
+## What it does
 
-## What's new in 0.2.4
+The plugin watches the sessions in the DSH window and raises a toast for nine situations: a turn ends normally, errors, is aborted, is blocked or hits the token limit; the app is waiting for an approval, an answer or a plan review; or a wait has gone past the reminder delay.
 
-- **Non-wav custom sounds play again.** 0.2.3 started transcoding into a `.part` file and forgot to name the output
-  format; ffmpeg cannot infer a container from that suffix, so mp3 / flac and friends went silent and no cache was
-  written. Fixed, and the host now records a child that exits abnormally in the diagnostics ring
-  (`GET /dsh-notify/debug`) instead of failing silently.
-- **Custom sounds can be renamed** from the "Custom sounds" card, Chinese names included; every situation using the
-  file follows the new name.
-- **Compatibility.** Re-verified on DSH desktop **0.3.0-rc.1** with plugin 0.3.0 on 2026-12-13: the smoke gate
-  is green (typecheck, 23 files / 157 tests, build, smoke), the host and client halves load, the `notify`
-  projection is delivered, every host route answers, and the host toast channel raises a toast
-  ([evidence](docs/acceptance/2026-12-13-dsh-0.3.0-rc.1-compat.md)). The client half runs on the shell's React 19
-  module table. The real unfocused turn-end end-to-end was last verified on 0.2.2-rc.3
-  ([evidence](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)); the per-situation sound/text picks, the
-  reminder styles, custom-sound import and the language switch were last exercised on 0.2.2-rc.1
-  ([evidence](docs/acceptance/2026-11-06-bilingual-ui.md)). The declared range is now `^0.3.0-rc.1` in the
-  top-level `engines.dsh`.
+The session you are viewing can stay quiet while you look at it and notify once you switch away; subagents are quiet when a finished turn would otherwise toast; and a temporary exemption lets a chosen session notify through those rules for a set number of turns. Other sessions still notify while DSH has focus. Each event still fires once (3-second de-duplication).
 
-## What you get
+Every situation has its own sound and text. Sounds come from Windows, the `sounds/` files shipped with the plugin, or files you import; texts are the built-in wording or your own. Delivery is one of three modes: toast + sound, toast only (silent), sound only (no toast). The plugin's own interface and popup text are bilingual, either pinned or following DSH. Clicking a toast raises the window; it does not jump to the session.
 
-- **Told when it matters** — turn ends (completed, error, aborted, blocked, max-tokens), approval
-  requests, questions, plan reviews, and one nudge for a wait that drags on.
-- **Quiet when you are there** — nothing pops while the DSH window has focus, and each event notifies
-  once (three-second de-duplication).
-- **A sound and a text per situation** — nine situations (five turn ends, three waits, one reminder),
-  each with its own sound and its own popup text; each situation can store up to three custom texts, and
-  every row has a Preview button that shows and plays exactly what it will do.
-- **Bilingual** — the plugin's own interface and popup text switch between Chinese and English, either
-  pinned or following the DSH language.
-- **Three delivery modes** — toast + sound, toast only (silent), sound only (no toast).
-- **Your own sounds and words** — sounds come from the Windows library, the author sounds shipped in
-  [`sounds/`](sounds/), or files you import; texts have a name, a title, a body and placeholders, live in a
-  local JSON file, and can be edited or deleted (with an inline confirmation).
-- **Never a long ring** — a file sound stops after eight seconds, and stops at once when you mute
-  notifications or come back to the window.
-- **Click to come back** — the toast raises the DSH window; it deliberately does not jump to the session.
-
-Requirements: Windows and the DSH desktop app (profile `desktop`), runtime 0.3.x. `ffmpeg` on `PATH` is
-optional and only used to transcode custom sounds that are not `.wav`.
+**Requirements**: Windows and the DSH desktop app (profile `desktop`). `ffmpeg` is optional, only non-`.wav` custom sounds need it.
 
 ## Install
 
@@ -71,82 +36,58 @@ Then restart the DSH desktop app and open **Settings → Notifications** (`Ctrl+
 
 ### From a local checkout
 
-1. Clone this repository somewhere permanent — the profile links to that folder.
+1. Clone this repository somewhere permanent; the profile links to that folder.
 2. Register it with the desktop app's own CLI:
 
    ```powershell
    & "<DSH desktop install>\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add "link:<path-to-this-repo>"
    ```
 
-3. Restart the DSH desktop app, then open **Settings → Notifications** (`Ctrl+,` while focused).
+3. Restart the desktop app and open **Settings → Notifications** (`Ctrl+,` while focused).
 
 ## Settings
 
-The section has three cards. Preferences live in the renderer's `localStorage`; sounds and texts live on
-this machine; every change applies immediately.
+Three cards, and every change applies immediately. Preferences live in the renderer's `localStorage`; sounds and texts live on this machine.
 
-**Card 1 — Desktop notifications: whether and how:**
+**Card 1 — Desktop notifications:** the master switch, the test notification, the delivery mode and the language. The language switch (Auto / 中文 / English) only changes the plugin's own copy and popup texts. The test notification always uses the default Windows sound and fixed copy, unaffected by the delivery mode and every other setting; the button ignores rapid repeat clicks and shows a sending state. With the master switch off nothing toasts or sounds: the delivery controls, session rules, situation switches and previews grey out (the chosen values stay), while the custom sound and custom text libraries remain editable.
 
-| Control | What it does |
-|---|---|
-| Enable notifications | Master switch; nothing toasts or sounds while it is off. Every delivery control greys out (the chosen values stay): the mode, each situation's sound and text, the previews, the reminder minutes and the situation switches below. Only "Custom sounds" and "Custom texts" stay editable |
-| Send a test notification | Right below the master switch; always the default Windows sound plus a fixed toast, unaffected by the mode and every setting below — use it to check that the configuration works |
-| Delivery mode | Toast + sound (default) / Toast only (silent) / Sound only (no toast) |
-| Language | Top-right of the card: **Auto** (follow the DSH language) / **中文** / **English**. Only the plugin's own copy and popup texts change; the rest of DSH keeps its language |
+<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-en.png" width="620" alt="Card 1, Desktop notifications (top half): the language switch, master switch, test notification, delivery mode and the viewed-session rule">
+<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-en-2.png" width="620" alt="Card 1, Desktop notifications (continued): the subagent session gears, temporary exemptions and the Add session button">
 
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-en.png" width="620" alt="Card 1, Desktop notifications: the language switch in the top-right corner, the master switch, the test notification and the delivery mode">
+**Which sessions can notify you** is the lower part of card 1:
+
+- **The session you are viewing** — *Don't notify while viewing; notify in the background* (default), *Never notify*, or *Always notify*. Only the session in DSH's main view is governed here; other sessions still notify while DSH has focus.
+- **Subagent sessions** — *Silent on finish, notify while waiting* (default), *Never notify*, or *Notify like the main session*. This applies only to sessions DSH marks as subagents; ordinary conversations and forks you create yourself are unaffected.
+- **Temporary exemptions** — choose a session and **1–99** turns (default **3**). For those finished turns it notifies even if you are viewing it or a subagent setting would keep it quiet. Each finished turn uses one, even when no toast appeared; approvals, questions and reminders do not use them. When none remain, the normal rules return. The master switch and the situation switches still apply. The picker searches sessions, workspaces and subagents, groups them as **Ungrouped** or by workspace, and shows **Parent session** / **Subagent** badges with a parent line and indentation. Active exemptions show the session, its workspace and the turns left, with **Remove exemption**.
 
 What "Send a test notification" raises:
 
 <img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/toast-en.png" width="460" alt="The test toast: DeepSeek Harness · DSH notification test · If you can see this, the toast and the default notification sound both work">
 
-**Card 2 — Notify me in which of these situations:**
-
-| Group | Switches |
-|---|---|
-| A session ends | Completed / Error / Aborted / Blocked / Token limit reached (each row carries an example) |
-| Silence completed Mnemon idle reviews | On by default. Skips the popup and sound when an automatic Mnemon `spawn` review succeeds. The review and writeback still run, and your existing settings apply to failures, requests for input, and conversations you run yourself. |
-| Waiting on you | Waiting for approval / an answer / a plan review (each row carries an example) |
+**Card 2 — Notify me in which of these situations:** two groups of switches — five for a session that ends and three for the app waiting on you, each row with an example. All are on by default except **Aborted**. The ticks decide which rows appear in card 3.
 
 <img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-situations-en.png" width="620" alt="Card 2, Notify me in which of these situations: the session-ends group and the waiting-on-you group">
 
-**Card 3 — Notification setup: the sound and text of each situation:**
+**Card 3 — Notification setup:** one row per ticked situation, with a sound picker, a text picker and Preview.
 
-| Control | What it does |
-|---|---|
-| Situation row | Only the situations ticked in card 2 appear (rows follow the ticks live). Each row is: situation name + sound picker + text picker + Preview |
-| Preview | Shows and plays that situation's current text (the default text is rendered with sample values) and sound, following the delivery mode |
-| Sound picker | Two levels: the source first (Windows / author / custom), that source's sounds second |
-| Text picker | Two levels: **Default** (built-in wording) or **Custom** (that situation's saved texts, listed by name) |
-| Custom sounds (collapsible) | Add / list / rename / remove your sound files; the transcode cache and its clear button live here too |
-| Custom texts (collapsible) | Manage the saved texts per situation: at most three each, with a name, a title and a body, an Edit button and a red Delete button (deletion is confirmed inline) |
+- The sound picker has two levels: the source first (Windows / author / custom), that source's sounds second.
+- The text picker has two levels: **Default** (built-in wording) or **Custom** (that situation's saved texts, by name).
+- Preview shows and plays the text and sound the situation actually uses, following the delivery mode (the default text is rendered with sample values).
+- Unticking a situation only hides its row; the sound and text stay and come back when you tick it again.
 
-Ticking a situation makes its row appear in the "Notification setup" card below; unticking it only hides the
-row and keeps its sound and text, so ticking it again brings them back.
+When at least one waiting situation is on, the reminder block below the rows sets how many minutes count as a long wait (default 10) and the reminder style: **Once** (default), **Repeat** every M minutes, or **Stay on screen** until dismissed (the sound plays once). The reminder has its own sound and text row like any other situation. The Card 3 screenshot shows an example setting: 8 minutes with **Stay on screen**.
 
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-customize-en.png" width="620" alt="Card 3, Notification setup: the sound and text of each scenario, with its preview">
+<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-customize-en.png" width="620" alt="Card 3, Notification setup: the sound, text and Preview row for each situation, with the reminder delay and reminder style below">
 
 <img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-libraries-en.png" width="620" alt="The Custom sounds and Custom texts collapsible libraries">
 
 ## Sounds
 
-**Three sections.** Every sound picker opens a two-level list: the source first, that source's sounds second.
+Three sources: the 20 Windows sounds, the four `.wav` files shipped in `sounds/` (drop another file there and it appears; no code change), and the custom sounds you import.
 
-- *Windows sounds* — twenty built-in choices: the five toast events plus the media library
-  (`chimes`, `ding`, `tada`, `Windows Error`, `Critical Stop`, `Alarm0x`, `Ring0x`, …).
-- *Author sounds* — the four `.wav` files in [`sounds/`](sounds/). Drop another file in that folder and
-  it appears; no code change is involved.
-- *Custom sounds* — your own imports.
+"Add sound…" copies the file into `%LOCALAPPDATA%\dsh-notify\custom`, so the original can move or be deleted afterwards. Accepted formats are `.wav`, `.mp3`, `.m4a`, `.aac`, `.wma`, `.flac`, `.ogg` and `.opus`; deleting a custom sound asks for confirmation inline.
 
-**Your own files.** *Add sound…* copies the file into `%LOCALAPPDATA%\dsh-notify\custom`, so the
-original can move or be deleted afterwards. Accepted formats are `.wav`, `.mp3`, `.m4a`, `.aac`,
-`.wma`, `.flac`, `.ogg` and `.opus`. Deleting a custom sound asks for confirmation first.
-
-**Other formats need ffmpeg first.** The plugin plays audio through Windows' `SoundPlayer`, which only opens wav;
-an mp3, m4a or flac has to be turned into a wav with `ffmpeg` first. Nothing breaks without it: wav files and the shipped
-sounds still play, other formats stay silent, and the "Custom sounds" card shows a yellow line saying what is missing.
-
-Pick whichever is easiest (winget ships with Windows 10/11):
+The plugin plays audio through Windows' `SoundPlayer`, which only opens wav; mp3, flac and the rest are transcoded by `ffmpeg` on first play (the cache lives in Custom sounds → Transcode cache, roughly 10 MB per minute, and can be cleared there). Without ffmpeg nothing breaks: wav files and the shipped sounds still play, other formats stay silent, and the settings page shows a yellow line saying what is missing. Pick whichever is easiest:
 
 ```powershell
 winget install Gyan.FFmpeg     # recommended
@@ -154,125 +95,85 @@ choco install ffmpeg           # if Chocolatey is installed
 scoop install ffmpeg           # if Scoop is installed
 ```
 
-You can also download a build from [ffmpeg.org](https://ffmpeg.org/download.html) or
-[gyan.dev](https://www.gyan.dev/ffmpeg/builds/) and put `ffmpeg.exe` anywhere on your `PATH`. It works as soon as you
-come back to the settings page — **no DSH restart**.
+You can also download a build from [ffmpeg.org](https://ffmpeg.org/download.html) or [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) and put `ffmpeg.exe` anywhere on your `PATH`. It works as soon as you come back to the settings page — no DSH restart.
 
-The transcode happens on that format's **first play** only: measured 0.1–0.3 s for anything from five seconds to five
-minutes, and every later play reads the cache. The cache is uncompressed wav — about **10 MB per minute** — so short
-sounds are the sane choice; "`Custom sounds → Transcode cache`" shows how much it takes and clears it without touching
-the sounds themselves.
+**When a sound stops**: a `.wav` plays directly and other formats are transcoded first; file sounds are capped at eight seconds, and a sound already playing stops immediately when you switch notifications off, switch to "Toast only", or come back to the DSH window.
 
-**When a sound stops.** A `.wav` plays directly. Anything else is transcoded once with the `ffmpeg` on
-your `PATH` and lands in the transcode cache inside "Custom sounds", which reports its size and can clear
-it. File sounds are capped at eight seconds, and a sound already playing stops immediately when you switch
-notifications off, switch to "Toast only", or when the DSH window regains focus. Without ffmpeg, wav files
-and the two shipped libraries still work; the diagnostics route reports `media.ffmpeg: null`.
-
-**Why custom sounds exist.** A toast can only reference five `ms-winsoundevent` values, and on Windows 11
-those resolve to four very similar chimes — `Notification.IM` and `Notification.SMS` are literally the
-same file. Playing the audio from the host is the only way to get sounds that are actually distinguishable.
+**Why custom sounds exist**: a toast can only reference five `ms-winsoundevent` values, and on Windows 11 they resolve to four very similar chimes — `Notification.IM` and `Notification.SMS` are literally the same file. Playing the audio from the host is the only way to make situations sound different.
 
 ## Popup texts
 
-**One text per situation.** A real notification's title and body come from the text that situation has
-selected: the **default text** (built-in `{工作区} · {状态}` / `{内容}`, nothing to configure), or a **custom
-text** saved for that situation. Each situation keeps at most **three** custom texts.
+One text per situation: the default text or a custom text (your own title and body), at most three per situation. The default title is `[Subagent · ]Session · Workspace · Status` — the `Subagent · ` prefix appears only on subagent notifications — and the default body is `{内容}`. Empty fields are omitted, never left as dangling separators.
 
-**The editor.** Name (24 characters), title (120), body (300); the placeholders `{工作区}` `{状态}` `{内容}`
-`{分钟}` are insertable with one click, and a live preview line renders the template while you type.
+Titles have a **50-unit display-width budget** (ASCII/Latin characters count 1, CJK and full-width characters count 2). Status is capped at 12 units and the session name at 18 (13 for a subagent); the workspace gets what remains, so a short session name lets more of the workspace show. A field that does not fit is cut by display width and ends in four ASCII dots (`....`), and the whole title never exceeds 50 units. Custom titles are clamped to the same budget, so a title never wraps into the reply summary.
 
-**Test vs preview.** The test button in card 1 always uses fixed copy and the default Windows sound; the
-Preview button in card 3 uses the situation's real text and sound (following the delivery mode). An empty
-`{内容}` falls back to that situation's built-in line.
+In the editor the name is capped at 24 characters, the title at 120 and the body at 300. The six placeholders `{类型}` `{会话}` `{工作区}` `{状态}` `{内容}` `{分钟}` insert with one click; their English spellings (`{type}`, `{session}`, `{workspace}`, `{status}`, `{body}`, `{minutes}`) work too. A live preview renders while you type, and an empty `{内容}` falls back to that situation's built-in line.
 
-**Where they live.** The wording is stored in
-`%LOCALAPPDATA%\dsh-notify\templates\templates.json` (under the same `dsh-notify` folder as the custom
-sounds), grouped by situation, at most three per situation; writes go through a temp file plus a rename,
-and a corrupt file reads as an empty library instead of crashing. The settings store only the chosen id;
-when a template is deleted the situation falls back to the default text. **Restart the app after editing
-this file by hand** — the client loads it once at start-up.
+The test notification and Preview are different things: the test button in card 1 always uses fixed copy and the default Windows sound; Preview in card 3 uses the text and sound the situation actually has.
+
+The wording is stored in `%LOCALAPPDATA%\dsh-notify\templates\templates.json` (under the same `dsh-notify` folder as the custom sounds), grouped by situation; writes go through a temp file plus a rename, and a corrupt file reads as an empty library. The settings store only the chosen id, and a deleted template falls back to the default text. Restart the app after editing this file by hand — the client loads it once at start-up.
 
 ## Compatibility
 
 | | |
 |---|---|
-| Verified on | DSH desktop **0.3.0-rc.1** (plugin 0.3.0, 2026-12-13): smoke gate green (typecheck, 23 files / 157 tests, build, smoke), host and client loading, projection delivery, every host route, and the host toast channel ([evidence](docs/acceptance/2026-12-13-dsh-0.3.0-rc.1-compat.md)); the client bundle runs on the shell's React 19.3 module table; the real unfocused turn-end end-to-end was last verified on 0.2.2-rc.3 ([evidence](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)); the per-situation sound/text picks, the reminder styles, custom-sound import and the language switch were last exercised on 0.2.2-rc.1 ([evidence](docs/acceptance/2026-11-06-bilingual-ui.md)); earlier runs are kept in `docs/acceptance/` |
-| Declared range | `^0.3.0-rc.1` in the top-level `engines.dsh`, the field the loader reads first — this **accepts** every 0.3.x release from rc.1 on, prereleases included; **only the version verified above is tested — anything else inside the range is allowed but not guaranteed**. 0.2.x is outside it |
+| Verified on | DSH desktop **0.3.0-rc.2** (plugin 0.3.1, 2026-12-15): typecheck, 32 test files / 306 tests, build and smoke are green; the final build loads, and the plugin's toast identity, test-notification tag and preview title were exercised on this runtime ([identity and tag evidence](docs/acceptance/2026-12-15-dsh-0.3.0-rc.2-toast-identity.md)). The real unfocused turn-end end-to-end was last verified on 0.2.2-rc.3 ([evidence](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)) |
+| Declared range | `^0.3.0-rc.1` in the top-level `engines.dsh`. The loader accepts the whole 0.3 line, prereleases included, but only the version above is tested; 0.2.x is outside the range |
 | Platform | Windows desktop profile only; the web profile has no toast channel and is untested |
-| Seam check | The 0.3.0 runtime image ships no `.d.ts` either; every seam used here was re-checked against the `dsh-v0.3.0-rc.1` source tree and the published 0.3.0-rc.1 type packages, and the built bundle loads on 0.3.0-rc.1 |
 
-The compatibility claim lives in the top-level `engines.dsh` (`^0.3.0-rc.1`) and is mirrored in
-`peerDependencies.@deepseek-ai/dsh`. A `dsh.engines` object is **not** read by the loader — the 0.2.x manifest
-declared the range there, which is why 0.3.0 skipped the bundle. The loader checks the range with
-`semver.satisfies(runtime, range, { includePrerelease: true })`; a mismatch makes it skip the plugin rather than
-load it. On another runtime, grant an exemption:
+The compatibility claim lives in the top-level `engines.dsh` (the field the loader reads first) and is mirrored in `peerDependencies`. The loader ignores a nested `dsh.engines`, which is where 0.2.x declared the range, so 0.3.0 skipped the bundle. On another runtime, grant an exemption:
 
 ```powershell
-dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.3.0 --dsh-version <your-version> --accept-risk
+dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.3.1 --dsh-version <your-version> --accept-risk
 ```
 
 ## How it works
 
-Two halves, and no harness code is modified.
+Two halves, and no DSH code is modified. The host half registers one session projection (`notify`) and a few same-origin routes, owns the text-template file and raises a toast through PowerShell when it has to. The client half reads the projection from the session list, decides whether a notification is warranted, composes the situation's sound and text, and sends it: a host toast when the session rules allow it, or the renderer's own notification when the host route cannot be reached. Whether you are viewing a session comes from DSH's `mainView` retention on each session-list row (the plugin no longer wraps `openSession`); the decision also checks the row's subagent origin, any temporary exemption, the master switch and the situation switches.
 
-- The **host half** registers one session projection (`notify`) and a few same-origin routes; it also
-  owns the text-template file (atomic write, per-situation cap and length validation).
-- The **client half** reads that projection from the session list, decides whether a notification is
-  warranted, composes the situation's sound and text, and sends it: a host PowerShell toast while the
-  window is unfocused, the renderer's own notification as the fallback.
-
-Questions arrive from two places on purpose, and neither can be dropped. Questions asked as tool calls
-reach the projection; service-level asks such as the plan review never enter the session log, so the host
-observes the `user-questions/request` waterfall with `{ global: true }` and hands them to the client over
-a bounded queue. A cross-source key keeps the two copies from double-toasting.
+The `notify` projection is at state version 2. A timed question that is still answerable after its tool returns stays pending, and a confirmed wait keeps its original clock, reminder state and repeat state across a reconnect or restart. Questions arrive from two places on purpose, and neither can be dropped: questions asked as tool calls reach the projection; service-level asks such as the plan review never enter the session log, so the host observes the `user-questions/request` waterfall with `{ global: true }` and hands them to the client over a bounded queue. Requests that carry a session or call id are de-duplicated for the whole wait; only legacy anonymous asks fall back to a five-second wording match.
 
 | Route | Purpose |
 |---|---|
-| `GET /dsh-notify/debug` | Projection state, recent client reports, ffmpeg and player status |
-| `POST /dsh-notify/toast` | Raise one toast (title, body, sound id) |
+| `GET /dsh-notify/debug` | Projection state, the last 40 client reports, ffmpeg and player status |
+| `POST /dsh-notify/toast`, `/silence` | Raise one toast; stop the sound that is playing |
 | `POST /dsh-notify/focus` | Raise the window through `dsh://open` |
-| `POST /dsh-notify/silence` | Stop the sound that is playing |
-| `GET/POST /dsh-notify/sound-library` | List the two library folders |
-| `POST /dsh-notify/import-sound`, `/delete-sound` | Add or remove a custom sound |
+| `GET/POST /dsh-notify/sound-library`, `/import-sound`, `/delete-sound` | List the sound folders; import or remove a custom sound |
 | `GET/POST /dsh-notify/sound-cache` | Report or clear the transcode cache |
 | `GET/POST /dsh-notify/text-templates` | Read every saved text; save or delete one |
-| `POST /dsh-notify/pick-file`, `GET /dsh-notify/foreground` | Windows file picker; OS-level focus answer |
-| `GET /dsh-notify/questions` | Poll the host-side question queue |
+| `GET /dsh-notify/questions`, `/foreground`, `POST /dsh-notify/pick-file` | Question queue, OS-level focus answer, Windows file picker |
 
-**Toast identity fallback.** The desktop app may be registered for notifications under either of two
-AppUserModelIDs: newer builds use `com.deepseek.dsh`, older ones Electron's default
-`electron.app.DeepSeek Harness`. Nothing is hard-coded: before raising a toast the host child probes the
-candidates (`CreateToastNotifier(...).Setting` non-null means the identity is registered), prefers the
-legacy id because Windows resolves its display name and icon, and falls back to the manifest id; the
-chosen identity is logged in the diagnostics route. To
-force a list, set `DSH_NOTIFY_AUMID=id1;id2` before starting the desktop app (semicolon-separated,
-tried in order).
+**Toast identity**: Windows shows the app's name and icon only when it can resolve the toast's AppUserModelID. At startup the host registers its own id, `paleech0.dsh-notify-desktop`, under `HKCU\SOFTWARE\Classes\AppUserModelId` with `DisplayName` = `DeepSeek Harness` and `IconUri` pointing at `resources/icon.png` in the installed DSH app. It never writes DSH's own ids or replaces an existing usable display name or icon; a refused write simply falls back to the existing identities. Before raising a toast the host first checks HKCU/HKLM registry entries for a non-empty `DisplayName` and an `IconUri` whose file exists. Only when none is usable does it fall back to `CreateToastNotifier(...).Setting`, where the historical `electron.app.DeepSeek Harness` stays ahead of `com.deepseek.dsh`; the last candidate is used only if neither matches. The chosen identity is logged in the diagnostics route. Set `DSH_NOTIFY_AUMID=id1;id2` before launch to override the candidate list; a list without `paleech0.dsh-notify-desktop` also skips the startup registry entry.
 
 ## Troubleshooting
 
-Windows toasts never reach the Action Center, so the diagnostics route is the only evidence channel.
-The port can change per launch — use the one in the desktop app's current web address:
+The diagnostics route records each notification decision, channel choice and platform result. The port can change per launch; use the one in the desktop app's current web address:
 
 ```powershell
 Invoke-WebRequest http://127.0.0.1:<desktop-port>/dsh-notify/debug
 ```
 
-It returns the projection registration state, the last 40 client reports (every decision, channel choice
-and platform result), and the sound plumbing (`media.ffmpeg`, `media.soundPlayers`). Every host toast also
-logs one `host-toast aumid=… candidates=…` line, which shows the identity it actually used.
+It returns the projection registration state, the last 40 client reports and the sound plumbing. Once the startup pass has finished, the report also includes an `identity` object: the plugin-owned id, whether the installed icon is available, which values were written and whether read-back verification passed. It contains no local file paths. Every host toast also logs one `host-toast aumid=… candidates=…` line.
 
-## Development
+The registry entry belongs to the current user and stays after the plugin is disabled. To remove it by hand, delete `HKCU\SOFTWARE\Classes\AppUserModelId\paleech0.dsh-notify-desktop`.
+
+## Development and contributing
 
 ```powershell
 pnpm install
-pnpm run check      # typecheck + vitest + build
+pnpm run check   # typecheck + vitest + build + smoke
 ```
 
-`lib/` is committed on purpose: the profile links to this folder, so the built bundles ship with the
-source. [AGENTS.md](AGENTS.md) holds the repository rules and the measured constraints that must not be
-"optimised" away — the host bundle stays self-contained, the toast spawn keeps piped stdio, and audio goes
-through `System.Media.SoundPlayer` only.
+Please keep these rules when changing code:
+
+- Use only DSH's public extension points — session projections, the session list, settings slots, locale and same-origin routes — and do not modify anything inside the DSH installation.
+- `lib/` is build output but is committed on purpose: the profile links to the repository with `link:`, not through npm.
+- The host bundle must be self-contained: `lib/index.js` may not import anything except node built-ins, or the plugin fails to load and the app may not start.
+- The client bundle is one file: CSS and copy all live inside `lib/client.js`.
+- The declared range lives in the top-level `engines.dsh` only; check the runtime version before touching a new DSH release and stop and say so if it does not match.
+- `pnpm run check` must be green before a commit.
+- A few measured constraints are not to be "optimised" away: the toast child keeps piped stdio, audio goes through `System.Media.SoundPlayer` only, and the session-list scan must run inline in the subscription callback (an animation frame or a timer makes a minimized window miss notifications).
+- For larger changes or anything that touches an interface, open an issue first to agree on the approach.
 
 ## Known limits
 
@@ -280,13 +181,16 @@ through `System.Media.SoundPlayer` only.
 - Clicking a toast raises the window, it does not navigate to the session.
 - The `error` and `max-tokens` turn ends are covered by unit tests only; they were never reproduced live.
 - A toast cannot be observed being dismissed, so file sounds are capped rather than tied to the toast.
-- A custom text belongs to exactly one situation; using the same wording in two situations means saving it
-  twice. Hand-edited template files are only re-read after an app restart.
+- A custom text belongs to exactly one situation; using the same wording in two situations means saving it twice.
+- Temporary exemptions are stored in this app's local settings only; they do not follow you to another machine.
 - Windows desktop profile only.
+
+## Feedback
+
+If this is useful, a star helps. Issues and PRs are welcome — just explain the background and the steps to reproduce. Release notes live in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
 [MIT](LICENSE) · third-party notices in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-Unofficial plugin: not affiliated with, endorsed by, or sponsored by DeepSeek. "DeepSeek", "DSH" and
-"DeepSeek Harness" are used descriptively, to say what this plugin plugs into.
+Unofficial plugin: not affiliated with, endorsed by, or sponsored by DeepSeek. "DeepSeek", "DSH" and "DeepSeek Harness" are used descriptively, to say what this plugin plugs into.
