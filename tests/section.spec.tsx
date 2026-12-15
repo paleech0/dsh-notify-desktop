@@ -720,7 +720,7 @@ describe('temporary exemptions UI', () => {
     expect(add?.disabled).toBe(true)
   })
 
-  it('labels a top-level session as Parent only when it has subagents', async () => {
+  it('labels every top-level session as Parent, even when it has no subagents', async () => {
     const data = sampleData()
     const { container } = await render({
       sessionChoices: () => data,
@@ -737,7 +737,7 @@ describe('temporary exemptions UI', () => {
     const loose = [...container.querySelectorAll('.dsh_notify_exemptOption')]
       .find(node => (node.textContent ?? '').includes('临时会话'))
     expect(loose).toBeDefined()
-    expect(loose?.querySelector('.dsh_notify_exemptBadgeParent')).toBeNull()
+    expect(loose?.querySelector('.dsh_notify_exemptBadgeParent')?.textContent).toBe(zh['settings.exemptions.parentBadge'])
     expect(loose?.querySelector('.dsh_notify_exemptBadgeSubagent')).toBeNull()
   })
 
