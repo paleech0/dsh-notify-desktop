@@ -634,6 +634,77 @@ export const cssText = `
 .dsh_notify_modeRowDisabled .dsh_notify_rowDesc {
   opacity: 0.5;
 }
+
+/* Card 1: session scope (viewed-session mode, subagent gear, temporary exemptions). */
+.dsh_notify_scopeBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.2));
+}
+.dsh_notify_scopeTitle { font-weight: 600; font-size: 13.5px; letter-spacing: 0.01em; }
+.dsh_notify_scopeGroup { display: flex; flex-direction: column; gap: 6px; }
+.dsh_notify_scopeSubtitle { font-weight: 600; font-size: 12.5px; }
+.dsh_notify_exemptEmpty { font-size: 12px; opacity: 0.68; padding: 2px 0; }
+.dsh_notify_exemptList { display: flex; flex-direction: column; gap: 4px; }
+.dsh_notify_exemptRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.08));
+  font-size: 12px;
+}
+.dsh_notify_exemptTitle { font-weight: 600; overflow-wrap: anywhere; }
+.dsh_notify_exemptTag { font-size: 11.5px; opacity: 0.68; }
+.dsh_notify_exemptRow .dsh_notify_iconButton { margin-left: auto; }
+.dsh_notify_exemptAddWrap { position: relative; align-self: flex-start; }
+.dsh_notify_exemptPicker {
+  left: 0;
+  right: auto;
+  width: min(340px, calc(100vw - 32px));
+  max-height: 380px;
+}
+.dsh_notify_exemptSearch {
+  width: 100%;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 8px;
+  margin-bottom: 4px;
+  border-radius: 7px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+}
+.dsh_notify_exemptRoundsRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 4px 6px;
+  font-size: 12px;
+}
+.dsh_notify_exemptRoundsLabel { font-weight: 600; }
+.dsh_notify_exemptOption {
+  display: flex !important;
+  align-items: baseline;
+  gap: 6px;
+  height: auto !important;
+  min-height: 26px;
+  padding: 4px 8px !important;
+  white-space: normal !important;
+  line-height: 1.35;
+}
+.dsh_notify_exemptOptionTitle { overflow-wrap: anywhere; }
+.dsh_notify_exemptOption .dsh_notify_exemptTag { margin-left: auto; flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.dsh_notify_card .dsh_notify_pickerOption[disabled],
+.dsh_notify_card .dsh_notify_pickerHeader[disabled] { opacity: 0.45; cursor: not-allowed; }
+.dsh_notify_exemptMore { margin: 4px 0 2px 12px; font-size: 11.5px; }
 `
 
 /**

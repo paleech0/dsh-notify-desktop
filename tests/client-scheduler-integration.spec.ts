@@ -43,6 +43,8 @@ interface Row {
   id: string
   origin?: 'subagent'
   displayTitle?: string
+  /** True when DSH retains this row as the main view's session. */
+  viewed?: boolean
   projection: NotifyProjectionValue
 }
 
@@ -65,6 +67,7 @@ function snapshotOf(rows: readonly Row[]): {
     id: string
     origin?: 'subagent'
     displayTitle: string
+    retainedBy: Record<string, number>
     projectionValues: { notify: NotifyProjectionValue }
   }>
   phase: string
@@ -74,6 +77,7 @@ function snapshotOf(rows: readonly Row[]): {
     id: string
     origin?: 'subagent'
     displayTitle: string
+    retainedBy: Record<string, number>
     projectionValues: { notify: NotifyProjectionValue }
   }> = {}
   for (const row of rows) {
@@ -81,6 +85,7 @@ function snapshotOf(rows: readonly Row[]): {
       id: row.id,
       ...(row.origin === undefined ? {} : { origin: row.origin }),
       displayTitle: row.displayTitle ?? row.id,
+      retainedBy: row.viewed === true ? { mainView: 1 } : {},
       projectionValues: { notify: row.projection },
     }
   }
@@ -92,10 +97,10 @@ interface Harness {
   publish(rows: readonly Row[]): void
   /** The settings currently persisted; write before `mount` to control decisions. */
   setSettings(patch: Partial<NotifySettings>): void
-  /** Navigate to a session (records the viewed session via the openSession wrapper). */
-  open(sessionId: string): void
   /** Fire every registered `connection/reset` listener (the reseed hook). */
   reset(): void
+  /** The latest persisted settings (the store writes synchronously). */
+  settings(): NotifySettings
   /** The spies, cleared per test by `beforeEach`. */
   toast: ReturnType<typeof vi.mocked<typeof showToast>>
   sound: ReturnType<typeof vi.mocked<typeof playSoundOnly>>
@@ -164,11 +169,11 @@ function mount(): Harness {
     setSettings(patch: Partial<NotifySettings>): void {
       seedSettings(patch)
     },
-    open(sessionId: string): void {
-      ;(workspace.openSession as (target: unknown) => void)(sessionId)
-    },
     reset(): void {
       for (const listener of resetListeners) listener()
+    },
+    settings(): NotifySettings {
+      return JSON.parse(localStorage.getItem('dsh-notify-desktop.v1') ?? '{}') as NotifySettings
     },
     toast,
     sound,
@@ -518,6 +523,149 @@ describe('tick() integration — multi-level parallel subagents (quiet / silent 
     // again: the reset seeded the baseline at turn 1, so turn 1 is history.
     h.publish([{ id: 'root', projection: proj({ turn: 1, reason: 'completed' }) }])
     expect(h.toast).toHaveBeenCalledTimes(1)
+    h.dispose()
+  })
+})
+
+describe('viewed-session modes and temporary exemptions', () => {
+  it('background mode suppresses the mainView session while focused, but still notifies other sessions', () => {
+    seedSettings({ viewedSessionMode: 'background' })
+    const h = mount()
+    window.dispatchEvent(new Event('focus'))
+    h.publish([
+      { id: 'A', viewed: true, projection: proj({ turn: 0 }) },
+      { id: 'B', projection: proj({ turn: 0 }) },
+    ])
+    h.publish([
+      { id: 'A', viewed: true, projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'B', projection: proj({ turn: 1, reason: 'completed' }) },
+    ])
+    // A is on screen and stays quiet; B is not on screen and notifies.
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    h.dispose()
+  })
+
+  it('background mode notifies the viewed session once the window is unfocused', () => {
+    seedSettings({ viewedSessionMode: 'background' })
+    const h = mount()
+    h.publish([{ id: 'A', viewed: true, projection: proj({ turn: 0 }) }])
+    h.publish([{ id: 'A', viewed: true, projection: proj({ turn: 1, reason: 'completed' }) }])
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    h.dispose()
+  })
+
+  it('never mode mutes the viewed session in the background too; always mode notifies it while focused', () => {
+    seedSettings({ viewedSessionMode: 'never' })
+    const never = mount()
+    never.publish([{ id: 'A', viewed: true, projection: proj({ turn: 0 }) }])
+    never.publish([{ id: 'A', viewed: true, projection: proj({ turn: 1, reason: 'completed' }) }])
+    expect(never.toast).not.toHaveBeenCalled()
+    never.dispose()
+
+    seedSettings({ viewedSessionMode: 'always' })
+    const always = mount()
+    window.dispatchEvent(new Event('focus'))
+    always.publish([{ id: 'A', viewed: true, projection: proj({ turn: 0 }) }])
+    always.publish([{ id: 'A', viewed: true, projection: proj({ turn: 1, reason: 'completed' }) }])
+    expect(always.toast).toHaveBeenCalledTimes(1)
+    always.dispose()
+  })
+
+  it('tracks the viewed session by mainView retention as the snapshot changes (no openSession calls)', () => {
+    seedSettings({ viewedSessionMode: 'background' })
+    const h = mount()
+    window.dispatchEvent(new Event('focus'))
+    // A is viewed first; B replaces it in the main view before the turn ends.
+    h.publish([
+      { id: 'A', viewed: true, projection: proj({ turn: 0 }) },
+      { id: 'B', projection: proj({ turn: 0 }) },
+    ])
+    h.publish([
+      { id: 'A', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'B', viewed: true, projection: proj({ turn: 1, reason: 'completed' }) },
+    ])
+    // A now notifies; B is on screen and silenced. If tracking were stale this
+    // would be exactly reversed.
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    h.dispose()
+  })
+
+  it('an exemption bypasses quiet subagent + viewed/focused rules for N turns, then expires', () => {
+    seedSettings({
+      subagentMode: 'quiet',
+      viewedSessionMode: 'background',
+      exemptions: [{ sessionId: 'child', roundsLeft: 2 }],
+    })
+    const h = mount()
+    window.dispatchEvent(new Event('focus'))
+    h.publish([{ id: 'child', origin: 'subagent', viewed: true, projection: proj({ turn: 0 }) }])
+    // Round 1: exempt -> notifies despite quiet + on screen + focused.
+    h.publish([{ id: 'child', origin: 'subagent', viewed: true, projection: proj({ turn: 1, reason: 'completed' }) }])
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    expect(h.settings().exemptions).toEqual([{ sessionId: 'child', roundsLeft: 1 }])
+    // Round 2: still exempt -> notifies; after this round the exemption is used up.
+    h.publish([{ id: 'child', origin: 'subagent', viewed: true, projection: proj({ turn: 2, reason: 'completed' }) }])
+    expect(h.toast).toHaveBeenCalledTimes(2)
+    expect(h.settings().exemptions).toEqual([])
+    // Round 3: back to normal rules -> quiet + focused viewed session is silent.
+    h.publish([{ id: 'child', origin: 'subagent', viewed: true, projection: proj({ turn: 3, reason: 'completed' }) }])
+    expect(h.toast).toHaveBeenCalledTimes(2)
+    h.dispose()
+  })
+
+  it('an exemption does not bypass the master switch or a disabled situation', () => {
+    seedSettings({
+      enabled: false,
+      exemptions: [{ sessionId: 'A', roundsLeft: 3 }],
+    })
+    const off = mount()
+    off.publish([{ id: 'A', projection: proj({ turn: 0 }) }])
+    off.publish([{ id: 'A', projection: proj({ turn: 1, reason: 'completed' }) }])
+    expect(off.toast).not.toHaveBeenCalled()
+    off.dispose()
+
+    seedSettings({
+      notifyCompleted: false,
+      exemptions: [{ sessionId: 'A', roundsLeft: 3 }],
+    })
+    const situation = mount()
+    situation.publish([{ id: 'A', projection: proj({ turn: 0 }) }])
+    situation.publish([{ id: 'A', projection: proj({ turn: 1, reason: 'completed' }) }])
+    expect(situation.toast).not.toHaveBeenCalled()
+    situation.dispose()
+  })
+})
+
+describe('exemption round accounting', () => {
+  it('consumes the turn delta when one snapshot jumps several turns and reason is not notifiable', () => {
+    seedSettings({ exemptions: [{ sessionId: 'A', roundsLeft: 3 }], subagentMode: 'all' })
+    const h = mount()
+    h.publish([{ id: 'A', projection: proj({ turn: 0 }) }])
+    // Three turns finished; the last is interrupted (not a notifiable reason) and
+    // the projection jumps straight from 0 to 3.
+    h.publish([{ id: 'A', projection: proj({ turn: 3, reason: 'interrupted' }) }])
+    expect(h.toast).not.toHaveBeenCalled()
+    expect(h.settings().exemptions).toEqual([])
+    h.dispose()
+  })
+
+  it('consumes a stale turn even though the stale toast is suppressed', () => {
+    seedSettings({ exemptions: [{ sessionId: 'A', roundsLeft: 2 }], subagentMode: 'all' })
+    const h = mount()
+    h.publish([{ id: 'A', projection: proj({ turn: 0 }) }])
+    h.publish([{ id: 'A', projection: proj({ turn: 1, reason: 'completed', updatedAt: Date.now() - 120_000 }) }])
+    expect(h.toast).not.toHaveBeenCalled()
+    expect(h.settings().exemptions).toEqual([{ sessionId: 'A', roundsLeft: 1 }])
+    h.dispose()
+  })
+
+  it('does not consume rounds for pending approvals or questions', () => {
+    seedSettings({ exemptions: [{ sessionId: 'child', roundsLeft: 2 }], subagentMode: 'silent' })
+    const h = mount()
+    h.publish([{ id: 'child', origin: 'subagent', projection: proj({ turn: 0, pending: [] }) }])
+    h.publish([{ id: 'child', origin: 'subagent', projection: proj({ turn: 0, pending: [{ kind: 'approval', requestId: 'req-1', summary: 'Approve?' }] }) }])
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    expect(h.settings().exemptions).toEqual([{ sessionId: 'child', roundsLeft: 2 }])
     h.dispose()
   })
 })

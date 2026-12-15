@@ -1,0 +1,323 @@
+/**
+ * Temporary-exemption manager rendered inside the session-notification block of
+ * card 1. It lists active exemptions (with remaining turns) and opens a
+ * searchable floating picker grouped as Ungrouped / by workspace. The picker
+ * lets the user choose the number of turns first, then click a session to add
+ * (or refresh) its exemption.
+ */
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import type { ReactElement } from 'react'
+import type { NotifySettings, SessionExemption } from '../types.ts'
+import type { NotifyKey } from './locales.ts'
+import {
+  DEFAULT_EXEMPTION_ROUNDS,
+  MAX_EXEMPTION_ROUNDS,
+  MIN_EXEMPTION_ROUNDS,
+  addExemption,
+  clampRounds,
+  removeExemption,
+} from './exemptions.ts'
+import {
+  filterSessionChoices,
+  type SessionChoice,
+  type SessionChoiceData,
+} from './session-choices.ts'
+
+/** How many rows a list or search result renders before "Show more". */
+const PAGE_SIZE = 20
+
+/** Props of {@link ExemptionManager}. */
+export interface ExemptionManagerProps {
+  readonly settings: NotifySettings
+  readonly set: (patch: Partial<NotifySettings>) => void
+  readonly t: (key: NotifyKey, params?: Record<string, string>) => string
+  /** Current picker model (stable reference until sessions/workspaces change). */
+  readonly sessionChoices: () => SessionChoiceData
+  readonly subscribeSessionChoices: (listener: () => void) => () => void
+  /** True while the master switch is off; mirrors the other delivery controls. */
+  readonly disabled?: boolean
+}
+
+/**
+ * Render active exemptions and the add-session picker.
+ * @param props - settings, setter, translator and live picker model.
+ * @returns the block.
+ */
+export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
+  const t = props.t
+  const disabled = props.disabled === true
+  const data = useSyncExternalStore(props.subscribeSessionChoices, props.sessionChoices, props.sessionChoices)
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  /** 'root' | 'ungrouped' | 'ws:<workspaceId>' */
+  const [view, setView] = useState('root')
+  const [limit, setLimit] = useState(PAGE_SIZE)
+  const [rounds, setRounds] = useState(String(DEFAULT_EXEMPTION_ROUNDS))
+  const root = useRef<HTMLDivElement | null>(null)
+  const searchRef = useRef<HTMLInputElement | null>(null)
+
+  const close = (): void => {
+    setOpen(false)
+    setQuery('')
+    setView('root')
+    setLimit(PAGE_SIZE)
+    setRounds(String(DEFAULT_EXEMPTION_ROUNDS))
+  }
+
+  useEffect(() => {
+    if (disabled && open) {
+      setOpen(false)
+      setQuery('')
+      setView('root')
+      setLimit(PAGE_SIZE)
+    }
+  }, [disabled, open])
+
+  useEffect(() => {
+    if (!open) return undefined
+    searchRef.current?.focus()
+    const onPointerDown = (event: MouseEvent): void => {
+      const node = root.current
+      if (node !== null && event.target instanceof Node && !node.contains(event.target)) {
+        setOpen(false)
+        setQuery('')
+        setView('root')
+        setLimit(PAGE_SIZE)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        setOpen(false)
+        setQuery('')
+        setView('root')
+        setLimit(PAGE_SIZE)
+      }
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open])
+
+  const byId = useMemo(() => new Map(data.all.map(choice => [choice.id, choice])), [data])
+  const searching = query.trim() !== ''
+  const results = searching ? filterSessionChoices(data, query) : []
+  const workspaceId = view.startsWith('ws:') ? view.slice(3) : ''
+  const viewWorkspace = workspaceId === '' ? undefined : data.workspaces.find(group => group.workspaceId === workspaceId)
+  const viewSessions: readonly SessionChoice[] = view === 'ungrouped'
+    ? data.ungrouped
+    : view === 'root' ? [] : (viewWorkspace?.sessions ?? [])
+  const viewTitle = view === 'ungrouped' ? t('settings.exemptions.ungrouped') : (viewWorkspace?.title ?? '')
+
+  const startView = (next: string): void => {
+    setView(next)
+    setQuery('')
+    setLimit(PAGE_SIZE)
+  }
+  const onQuery = (value: string): void => {
+    setQuery(value)
+    setLimit(PAGE_SIZE)
+  }
+  /** Parse the rounds field: empty means the default, anything else clamps 1..99. */
+  const parsedRounds = (): number => {
+    const text = rounds.trim()
+    return text === '' ? DEFAULT_EXEMPTION_ROUNDS : clampRounds(Number(text))
+  }
+  /** Short source label for one session row. */
+  const metaOf = (choice: SessionChoice): string => {
+    if (!choice.isSubagent) return choice.workspaceTitle ?? t('settings.exemptions.ungrouped')
+    const parent = choice.parentTitle ?? choice.workspaceTitle
+    return parent === undefined ? t('settings.exemptions.subagentBadge') : t('settings.exemptions.subagentOf', { parent })
+  }
+  const choose = (choice: SessionChoice): void => {
+    props.set({ exemptions: addExemption(props.settings.exemptions, choice.id, parsedRounds()) })
+    close()
+  }
+  const remove = (exemption: SessionExemption): void => {
+    props.set({ exemptions: removeExemption(props.settings.exemptions, exemption.sessionId) })
+  }
+  const more = (total: number): ReactElement | null => total <= limit ? null : (
+    <button
+      type="button"
+      className="dsh_notify_button dsh_notify_exemptMore"
+      disabled={disabled}
+      onClick={() => {
+        setLimit(limit + PAGE_SIZE)
+      }}
+    >
+      {t('settings.exemptions.showMore', { count: String(total - limit) })}
+    </button>
+  )
+  const option = (choice: SessionChoice): ReactElement => {
+    const existing = props.settings.exemptions.find(entry => entry.sessionId === choice.id)
+    return (
+      <li key={choice.id}>
+        <button
+          type="button"
+          className="dsh_notify_pickerOption dsh_notify_exemptOption"
+          disabled={disabled}
+          onClick={() => {
+            choose(choice)
+          }}
+        >
+          <span className="dsh_notify_exemptOptionTitle">{choice.title}</span>
+          <span className="dsh_notify_exemptTag">{metaOf(choice)}</span>
+          {existing === undefined ? null : (
+            <span className="dsh_notify_exemptTag">{t('settings.exemptions.already', { rounds: String(existing.roundsLeft) })}</span>
+          )}
+        </button>
+      </li>
+    )
+  }
+
+  return (
+    <div className="dsh_notify_scopeGroup">
+      <div className="dsh_notify_scopeSubtitle">{t('settings.scope.exemptTitle')}</div>
+      <div className="dsh_notify_rowDesc">{t('settings.scope.exemptDesc')}</div>
+      {props.settings.exemptions.length === 0 ? (
+        <div className="dsh_notify_exemptEmpty">{t('settings.exemptions.empty')}</div>
+      ) : (
+        <div className="dsh_notify_exemptList">
+          {props.settings.exemptions.map(exemption => {
+            const choice = byId.get(exemption.sessionId)
+            return (
+              <div className="dsh_notify_exemptRow" key={exemption.sessionId}>
+                <span className="dsh_notify_exemptTitle">{choice?.title ?? t('settings.exemptions.unknown')}</span>
+                {choice === undefined ? null : (
+                  <span className="dsh_notify_exemptTag">{metaOf(choice)}</span>
+                )}
+                <span className="dsh_notify_exemptTag">{t('settings.exemptions.remaining', { rounds: String(exemption.roundsLeft) })}</span>
+                <button
+                  type="button"
+                  className="dsh_notify_iconButton dsh_notify_danger"
+                  disabled={disabled}
+                  aria-label={t('settings.exemptions.removeLabel', { title: choice?.title ?? t('settings.exemptions.unknown') })}
+                  onClick={() => {
+                    remove(exemption)
+                  }}
+                >
+                  {t('settings.exemptions.remove')}
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      )}
+      <div className="dsh_notify_exemptAddWrap" ref={root}>
+        <button
+          type="button"
+          className="dsh_notify_button"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          disabled={disabled}
+          onClick={() => {
+            if (open) close()
+            else {
+              setQuery('')
+              setView('root')
+              setLimit(PAGE_SIZE)
+              setRounds(String(DEFAULT_EXEMPTION_ROUNDS))
+              setOpen(true)
+            }
+          }}
+        >
+          {t('settings.exemptions.add')}
+        </button>
+        {!open ? null : (
+          <div className="dsh_notify_pickerPanel dsh_notify_exemptPicker" role="dialog" aria-label={t('settings.exemptions.pickerTitle')}>
+            <input
+              ref={searchRef}
+              className="dsh_notify_exemptSearch"
+              type="search"
+              disabled={disabled}
+              value={query}
+              placeholder={t('settings.exemptions.search')}
+              aria-label={t('settings.exemptions.search')}
+              onChange={event => {
+                onQuery(event.target.value)
+              }}
+            />
+            <div className="dsh_notify_exemptRoundsRow">
+              <label className="dsh_notify_exemptRoundsLabel" htmlFor="dsh-notify-exempt-rounds">{t('settings.exemptions.roundsLabel')}</label>
+              <input
+                id="dsh-notify-exempt-rounds"
+                className="dsh_notify_number"
+                type="number"
+                min={MIN_EXEMPTION_ROUNDS}
+                max={MAX_EXEMPTION_ROUNDS}
+                value={rounds}
+                onChange={event => {
+                  setRounds(event.target.value)
+                }}
+                disabled={disabled}
+                onBlur={() => {
+                  setRounds(String(parsedRounds()))
+                }}
+              />
+              <span className="dsh_notify_exemptTag">{t('settings.exemptions.roundsUnit')}</span>
+            </div>
+            {searching ? (
+              <>
+                {results.length === 0 ? <div className="dsh_notify_pickerEmpty">{t('settings.exemptions.searchEmpty')}</div> : (
+                  <ul className="dsh_notify_pickerList">{results.slice(0, limit).map(option)}</ul>
+                )}
+                {more(results.length)}
+              </>
+            ) : view === 'root' ? (
+              <>
+                <div className="dsh_notify_pickerSection">
+                  <button type="button" className="dsh_notify_pickerHeader" disabled={disabled}
+                    onClick={() => { startView('ungrouped') }}>
+                    <span className="dsh_notify_pickerHeaderLabel">{t('settings.exemptions.ungrouped')}</span>
+                    <span className="dsh_notify_pickerCount">{data.ungrouped.length}</span>
+                  </button>
+                </div>
+                <div className="dsh_notify_pickerSection">
+                  <div className="dsh_notify_pickerHeader dsh_notify_pickerHeaderStatic">
+                    <span className="dsh_notify_pickerHeaderLabel">{t('settings.exemptions.workspaces')}</span>
+                    <span className="dsh_notify_pickerCount">{data.workspaces.length}</span>
+                  </div>
+                  {data.workspaces.length === 0 ? <div className="dsh_notify_pickerEmpty">{t('settings.exemptions.workspacesEmpty')}</div> : (
+                    <ul className="dsh_notify_pickerList">
+                      {data.workspaces.slice(0, limit).map(group => (
+                        <li key={group.workspaceId}>
+                          <button
+                            type="button"
+                            className="dsh_notify_pickerOption dsh_notify_exemptOption"
+                            title={group.path}
+                            disabled={disabled}
+                            onClick={() => { startView('ws:' + group.workspaceId) }}
+                          >
+                            <span className="dsh_notify_exemptOptionTitle">{group.title}</span>
+                            <span className="dsh_notify_exemptTag">{group.sessions.length}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {more(data.workspaces.length)}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="dsh_notify_pickerSection">
+                  <button type="button" className="dsh_notify_pickerHeader" disabled={disabled}
+                    onClick={() => { startView('root') }}>
+                    <span className="dsh_notify_pickerHeaderLabel">← {viewTitle}</span>
+                    <span className="dsh_notify_pickerCount">{viewSessions.length}</span>
+                  </button>
+                  {viewSessions.length === 0 ? <div className="dsh_notify_pickerEmpty">{t('settings.exemptions.sessionsEmpty')}</div> : (
+                    <ul className="dsh_notify_pickerList">{viewSessions.slice(0, limit).map(option)}</ul>
+                  )}
+                </div>
+                {more(viewSessions.length)}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -18,6 +18,7 @@ import {
   REMINDER_MODES,
   SOUND_IDS,
   SUBAGENT_MODES,
+  VIEWED_SESSION_MODES,
   type LegacyTextTemplates,
   type NotifyMode,
   type PluginLanguage,
@@ -27,12 +28,14 @@ import {
   type ReminderMode,
   type SoundId,
   type SubagentMode,
+  type ViewedSessionMode,
 } from '../types.ts'
 import {
   SCENARIO_IDS,
   isTemplateId,
   type NotifyScenario,
 } from '../scenarios.ts'
+import { clampExemptions } from './exemptions.ts'
 
 /** Persist key; the version suffix lets a shape change migrate instead of crash. */
 export const PERSIST_KEY = 'dsh-notify-desktop.v1'
@@ -88,6 +91,26 @@ function clampLanguage(value: unknown): PluginLanguage {
 /** One subagent notification mode, or the default for anything unknown. */
 function clampSubagentMode(value: unknown): SubagentMode {
   return (SUBAGENT_MODES as readonly string[]).includes(value as string) ? value as SubagentMode : DEFAULT_SETTINGS.subagentMode
+}
+
+/** One viewed-session mode, or the default for anything unknown. */
+function clampViewedSessionMode(value: unknown): ViewedSessionMode {
+  return (VIEWED_SESSION_MODES as readonly string[]).includes(value as string)
+    ? value as ViewedSessionMode
+    : DEFAULT_SETTINGS.viewedSessionMode
+}
+
+/**
+ * Read the viewed-session mode, migrating the old two-boolean shape.
+ * Old semantics: `notifyViewedUnfocused=false` muted the viewed session in all
+ * states; otherwise `notifyForeground=false` always notified it. Anything
+ * missing or malformed falls back to the default (notify only in background).
+ */
+function readViewedSessionMode(saved: Record<string, unknown>): ViewedSessionMode {
+  if (saved['viewedSessionMode'] !== undefined) return clampViewedSessionMode(saved['viewedSessionMode'])
+  if (saved['notifyViewedUnfocused'] === false) return 'never'
+  if (saved['notifyForeground'] === false) return 'always'
+  return DEFAULT_SETTINGS.viewedSessionMode
 }
 
 /** A library id: what a folder listing produced, and the only ids not in SOUND_IDS. */
@@ -216,8 +239,8 @@ export function readSettings(storage: SettingsStorage | undefined = ambientStora
       notifyApproval: clampBoolean(saved['notifyApproval'], DEFAULT_SETTINGS.notifyApproval),
       notifyQuestion: clampBoolean(saved['notifyQuestion'], DEFAULT_SETTINGS.notifyQuestion),
       notifyPlanReview: clampBoolean(saved['notifyPlanReview'], DEFAULT_SETTINGS.notifyPlanReview),
-      notifyViewedUnfocused: clampBoolean(saved['notifyViewedUnfocused'], DEFAULT_SETTINGS.notifyViewedUnfocused),
-      notifyForeground: clampBoolean(saved['notifyForeground'], DEFAULT_SETTINGS.notifyForeground),
+      viewedSessionMode: readViewedSessionMode(saved),
+      exemptions: clampExemptions(saved['exemptions']),
       remindAfterMinutes: clampMinutes(saved['remindAfterMinutes']),
       reminderMode: clampReminderMode(saved['reminderMode']),
       remindEveryMinutes: clampMinutes(saved['remindEveryMinutes']),
@@ -273,6 +296,12 @@ export function createSettingsStore(storage: SettingsStorage | undefined = ambie
         subagentMode: patch.subagentMode === undefined
           ? snapshot.subagentMode
           : clampSubagentMode(patch.subagentMode),
+        viewedSessionMode: patch.viewedSessionMode === undefined
+          ? snapshot.viewedSessionMode
+          : clampViewedSessionMode(patch.viewedSessionMode),
+        exemptions: patch.exemptions === undefined
+          ? snapshot.exemptions
+          : clampExemptions(patch.exemptions),
         remindAfterMinutes: patch.remindAfterMinutes === undefined
           ? snapshot.remindAfterMinutes
           : clampMinutes(patch.remindAfterMinutes),

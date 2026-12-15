@@ -68,3 +68,15 @@ export declare function recentlyKeyed(recent: ReadonlyMap<string, number>, key: 
 export declare const ASK_TWIN_MS = 5000;
 /** The request ids currently pending, for pruning tracked waits. */
 export declare function liveRequestIds(pending: readonly PendingInteraction[]): Set<string>;
+/**
+ * The sessions currently shown in the main view, read from DSH's own session
+ * list. `retainedBy.mainView` is maintained by the UiWorkspace service's single
+ * replaceMain path, so it covers sidebar clicks, launch restoration, new
+ * sessions/workspaces, subagent addresses and archive/clear alike. No method
+ * wrapper or click tracking is needed.
+ * @param list - a SessionListState-shaped snapshot.
+ * @returns ids of rows with a positive `mainView` retention count.
+ */
+export declare function viewedSessionIdsOf(list: {
+    readonly byId: Readonly<Record<string, unknown>>;
+}): Set<string>;

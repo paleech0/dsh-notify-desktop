@@ -4,6 +4,7 @@ import { type NotifySettings, type PluginLanguage, type SoundLibrary } from '../
 import { type NotifyScenario } from '../scenarios.ts';
 import { type NotifyKey } from './locales.ts';
 import type { SoundCacheInfo } from './notifier.ts';
+import type { SessionChoiceData } from './session-choices.ts';
 import type { SettingsStore } from './settings.ts';
 import type { TextStore } from './texts.ts';
 import type { ResolvedLanguage } from './language.ts';
@@ -41,6 +42,10 @@ export interface NotifySectionInjected {
     setLanguage: (value: PluginLanguage) => void;
     /** Re-render when the effective language changes (the store or the DSH locale). */
     subscribeLanguage: (listener: () => void) => () => void;
+    /** Current selectable sessions for the temporary-exemption picker. */
+    sessionChoices: () => SessionChoiceData;
+    /** Subscribe to session/workspace list changes. */
+    subscribeSessionChoices: (listener: () => void) => () => void;
 }
 /** Full section props: runtime share + injected face + the locale seat. */
 export type NotifySectionProps = PropsRuntime<'settings.section'> & InjectFace<NotifySectionInjected> & PropsLocale<'notify'>;

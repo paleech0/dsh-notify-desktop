@@ -89,28 +89,38 @@ describe('waiting-confirmation reminders', () => {
 })
 
 describe('reminder delivery consumption', () => {
-  it('keeps a due reminder unconsumed while the desktop channel is muted', () => {
-    const none = reminderDelivery(settings(), 's1', false, true, true)
+  it('keeps a due reminder unconsumed while the viewed session is muted in the foreground', () => {
+    const none = reminderDelivery(settings(), false, true, true)
     expect(none.desktop).toBe(false)
   })
 
   it('delivers once the window is backgrounded', () => {
-    const result = reminderDelivery(settings(), 's1', false, true, false)
+    const result = reminderDelivery(settings(), false, true, false)
     expect(result.desktop).toBe(true)
   })
 
   it('mutes a silent subagent regardless of focus', () => {
-    const silent = reminderDelivery(settings(), 's1', true, false, false)
+    const silent = reminderDelivery(settings(), true, false, false)
     expect(silent.desktop).toBe(false)
   })
 
   it('delivers for a non-silent subagent wait', () => {
-    const result = reminderDelivery(settings(), 's1', false, false, false)
+    const result = reminderDelivery(settings(), false, false, false)
     expect(result.desktop).toBe(true)
   })
 
-  it('mutes a viewed session whose always-mute switch is off even without focus', () => {
-    const result = reminderDelivery(settings({ notifyViewedUnfocused: false }), 's1', false, true, false)
+  it('never mode mutes a viewed session even without focus', () => {
+    const result = reminderDelivery(settings({ viewedSessionMode: 'never' }), false, true, false)
     expect(result.desktop).toBe(false)
+  })
+
+  it('always mode notifies a viewed session in the foreground', () => {
+    const result = reminderDelivery(settings({ viewedSessionMode: 'always' }), false, true, true)
+    expect(result.desktop).toBe(true)
+  })
+
+  it('an exemption bypasses subagent-silent and viewed-session muting', () => {
+    const result = reminderDelivery(settings({ viewedSessionMode: 'never' }), true, true, true, true)
+    expect(result.desktop).toBe(true)
   })
 })

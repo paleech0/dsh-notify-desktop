@@ -77,6 +77,13 @@ export declare function isSoundOnly(settings: NotifySettings): boolean;
  * @returns true when the signal must not become a toast.
  */
 export declare function subagentMuted(settings: NotifySettings, trigger: NotifyTrigger): boolean;
+/**
+ * Whether the viewed-session rule mutes the session currently on screen.
+ * @param settings - the live settings.
+ * @param focused - whether DSH's window is the foreground/focused one.
+ * @returns true when a viewed session should not toast in this state.
+ */
+export declare function viewedSessionSuppressed(settings: NotifySettings, focused: boolean): boolean;
 /** A decision to show one toast. */
 export interface NotifyDecision {
     /** The situation the signal belongs to. */
@@ -99,13 +106,16 @@ export interface DecisionInput {
      */
     readonly sessionOrigin?: 'subagent';
     /**
-     * The session the user is currently viewing (the one they last opened in the
-     * sidebar), or undefined when that is not known. When it matches `sessionId`,
-     * the two viewed-session rules apply: the foreground toggle suppresses it while
-     * the window has focus, and a disabled viewed toggle suppresses it even in the
-     * background — because its outcome is on screen.
+     * Sessions currently shown in the main view, read from the DSH session list's
+     * `retainedBy.mainView` ownership. A session not in this set is not on screen.
      */
-    readonly activeSessionId?: string;
+    readonly viewedSessionIds?: ReadonlySet<string>;
+    /**
+     * Whether this session has an active temporary exemption. Exemptions bypass
+     * only the two session-level rules (subagent gear and viewed-session mode);
+     * the master switch, situation switches and the Mnemon rule still apply.
+     */
+    readonly sessionExempt?: boolean;
     /** Whether the application window has focus. */
     readonly focused: boolean;
     /** The de-duplication key for this exact signal. */

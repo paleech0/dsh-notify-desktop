@@ -6,6 +6,7 @@ import type { NotifySettings, PluginLanguage, SoundLibrary } from '../src/types.
 import { DEFAULT_SETTINGS } from '../src/types.ts'
 import { emptyTextLibrary, type NotifyScenario, type TextLibrary, type TextTemplate } from '../src/scenarios.ts'
 import { NotifySettingsSection, type NotifySectionProps } from '../src/client/SettingsSection.tsx'
+import { EMPTY_SESSION_CHOICES, buildSessionChoices } from '../src/client/session-choices.ts'
 import { createTranslator, resolveLanguage } from '../src/client/language.ts'
 import { en, zh } from '../src/client/locales.ts'
 import { createSettingsStore } from '../src/client/settings.ts'
@@ -85,6 +86,8 @@ function props(overrides: Partial<NotifySectionProps> = {}, activeLocale = 'zh')
       store.update({ language: value })
     },
     subscribeLanguage: (listener: () => void) => store.subscribe(listener),
+    sessionChoices: () => EMPTY_SESSION_CHOICES,
+    subscribeSessionChoices: () => () => {},
     t,
     ...overrides,
   } as unknown as NotifySectionProps
@@ -154,12 +157,15 @@ describe('notification settings section', () => {
       zh['settings.situations.title'],
       zh['settings.customize.title'],
     ])
-    // Master, five outcomes, automatic review silence, three waiting kinds, plus
-    // the foreground toggle and the viewed-session toggle.
-    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(12)
+    // Master, five outcomes, automatic review silence, and three waiting kinds.
+    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(10)
     expect(container.querySelector<HTMLInputElement>('#dsh-notify-silence-mnemon-idle-review')?.checked).toBe(true)
-    // three delivery radios plus the three subagent gears
-    expect(container.querySelectorAll('input[type="radio"]')).toHaveLength(6)
+    // Three delivery radios, three viewed-session modes and three subagent gears.
+    expect(container.querySelectorAll('input[type="radio"]')).toHaveLength(9)
+    // The session scope sits inside card 1, not as extra cards in card 2.
+    const firstCard = container.querySelectorAll('.dsh_notify_card')[0]
+    expect(firstCard?.textContent).toContain(zh['settings.scope.title'])
+    expect(firstCard?.textContent).toContain(zh['settings.scope.exemptTitle'])
     // the test notification belongs to the first card
     expect(buttons(container, zh['settings.test.button'])).toHaveLength(1)
     // every enabled situation gets one row; aborted is off by default
@@ -321,11 +327,10 @@ describe('notification settings section', () => {
       testButton.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(tested).toBe(0)
-    // The situations are off-limits with the master off too (the viewed-session
-    // toggle is the ninth, the foreground toggle the tenth).
+    // The eight situation switches are off-limits with the master off too.
     const situations = [...container.querySelectorAll('input[type="checkbox"]')]
       .filter(node => node.id.startsWith('dsh-notify-notify')) as HTMLInputElement[]
-    expect(situations).toHaveLength(10)
+    expect(situations).toHaveLength(8)
     for (const box of situations) expect(box.disabled).toBe(true)
     expect((container.querySelector('input[type="number"]') as HTMLInputElement).disabled).toBe(true)
     // The configuration surfaces stay live: both collapse headers and the add button.
@@ -338,20 +343,20 @@ describe('notification settings section', () => {
     expect(buttons(container, zh['settings.soundLibrary.add'])[0]?.disabled).toBe(false)
   })
 
-  it('greys and checks the viewed toggle while the foreground toggle is on', async () => {
+  it('writes the viewed-session mode and subagent gear through their radio groups', async () => {
     const { container, all } = await render()
     const byId = (id: string): HTMLInputElement => container.querySelector('#' + id) as HTMLInputElement
-    // Defaults: foreground is on, so the viewed toggle is locked checked and greyed.
-    expect(byId('dsh-notify-notifyForeground').checked).toBe(true)
-    expect(byId('dsh-notify-notifyForeground').disabled).toBe(false)
-    expect(byId('dsh-notify-notifyViewedUnfocused').checked).toBe(true)
-    expect(byId('dsh-notify-notifyViewedUnfocused').disabled).toBe(true)
-    // Turning the foreground toggle off frees the viewed toggle.
+    // Defaults: background mode, quiet subagent gear.
+    expect(byId('dsh-notify-viewed-background').checked).toBe(true)
+    expect(byId('dsh-notify-viewed-never').checked).toBe(false)
+    expect(byId('dsh-notify-viewed-always').checked).toBe(false)
+    expect(byId('dsh-notify-subagent-quiet').checked).toBe(true)
     await act(async () => {
-      all.set({ notifyForeground: false })
+      byId('dsh-notify-viewed-never').click()
+      byId('dsh-notify-subagent-all').click()
     })
-    expect(byId('dsh-notify-notifyViewedUnfocused').disabled).toBe(false)
-    expect(byId('dsh-notify-notifyViewedUnfocused').checked).toBe(true)
+    expect(all.store.getSnapshot().viewedSessionMode).toBe('never')
+    expect(all.store.getSnapshot().subagentMode).toBe('all')
   })
 
   it('imports a picked file into the custom library and confirms its deletion', async () => {
@@ -642,5 +647,105 @@ describe('notification settings section', () => {
       .filter(node => node.getAttribute('aria-pressed') === 'true')
       .map(node => node.textContent ?? '')
     expect(pressed).toEqual([en['settings.language.auto']])
+  })
+})
+
+describe('temporary exemptions UI', () => {
+  const sampleData = () => buildSessionChoices(
+    {
+      byId: {
+        s1: { id: 's1', displayTitle: '会话甲', updatedAt: 100 },
+        child: { id: 'child', displayTitle: '子代理乙', origin: 'subagent', parentId: 's1', updatedAt: 120 },
+        loose: { id: 'loose', displayTitle: '临时会话', updatedAt: 200 },
+        blank: { id: 'blank', displayTitle: '空白新会话', updatedAt: 999, blank: true },
+      },
+    },
+    { items: [{ workspaceId: 'w1', title: '项目甲', path: 'E:/proj/alpha', sessionIds: ['s1'] }] },
+  )
+
+  it('lists active exemptions with remaining turns and removes them', async () => {
+    const data = sampleData()
+    const { container, all } = await render({
+      sessionChoices: () => data,
+      subscribeSessionChoices: () => () => {},
+    } as Partial<NotifySectionProps>)
+    await act(async () => {
+      all.set({ exemptions: [{ sessionId: 's1', roundsLeft: 2 }, { sessionId: 'gone', roundsLeft: 1 }] })
+    })
+    expect(container.textContent).toContain('会话甲')
+    expect(container.textContent).toContain('剩余 2 轮')
+    expect(container.textContent).toContain('当前不可选')
+    const remove = container.querySelector('.dsh_notify_exemptRow .dsh_notify_danger') as HTMLButtonElement
+    await act(async () => {
+      remove.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(all.store.getSnapshot().exemptions).toEqual([{ sessionId: 'gone', roundsLeft: 1 }])
+  })
+
+  it('searches across groups including subagents and adds an exemption with the chosen rounds', async () => {
+    const data = sampleData()
+    const { container, all } = await render({
+      sessionChoices: () => data,
+      subscribeSessionChoices: () => () => {},
+    } as Partial<NotifySectionProps>)
+    const add = buttons(container, zh['settings.exemptions.add'])[0]
+    await act(async () => {
+      add?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(container.querySelector('.dsh_notify_exemptPicker')).not.toBeNull()
+    const search = container.querySelector('.dsh_notify_exemptSearch') as HTMLInputElement
+    await typeInto(search, '子代理')
+    const option = [...container.querySelectorAll('.dsh_notify_exemptOption')]
+      .find(node => (node.textContent ?? '').includes('子代理乙')) as HTMLButtonElement
+    expect(option).toBeDefined()
+    const rounds = container.querySelector('#dsh-notify-exempt-rounds') as HTMLInputElement
+    await typeInto(rounds, '5')
+    await act(async () => {
+      option.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(all.store.getSnapshot().exemptions).toEqual([{ sessionId: 'child', roundsLeft: 5 }])
+    expect(container.querySelector('.dsh_notify_exemptPicker')).toBeNull()
+  })
+
+  it('disables exemption management while the master switch is off', async () => {
+    const data = sampleData()
+    const { container, all } = await render({
+      sessionChoices: () => data,
+      subscribeSessionChoices: () => () => {},
+    } as Partial<NotifySectionProps>)
+    await act(async () => {
+      all.set({ enabled: false })
+    })
+    const add = buttons(container, zh['settings.exemptions.add'])[0]
+    expect(add?.disabled).toBe(true)
+  })
+
+  it('browses ungrouped sessions and workspaces without loading everything at once', async () => {
+    const data = sampleData()
+    const { container, all } = await render({
+      sessionChoices: () => data,
+      subscribeSessionChoices: () => () => {},
+    } as Partial<NotifySectionProps>)
+    await act(async () => {
+      buttons(container, zh['settings.exemptions.add'])[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    // Root shows the two top-level buckets and does not render session rows yet.
+    expect(container.textContent).toContain(zh['settings.exemptions.ungrouped'])
+    expect(container.textContent).toContain(zh['settings.exemptions.workspaces'])
+    expect(container.textContent).toContain('项目甲')
+    expect(container.textContent).not.toContain(zh['settings.exemptions.subagentOf'].split('{')[0]!.trim())
+    // Enter a workspace, then pick its subagent.
+    const ws = [...container.querySelectorAll('.dsh_notify_exemptOption')]
+      .find(node => (node.textContent ?? '').includes('项目甲')) as HTMLButtonElement
+    await act(async () => {
+      ws?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(container.textContent).toContain('会话甲')
+    const child = [...container.querySelectorAll('.dsh_notify_exemptOption')]
+      .find(node => (node.textContent ?? '').includes('子代理乙')) as HTMLButtonElement
+    await act(async () => {
+      child?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(all.store.getSnapshot().exemptions).toEqual([{ sessionId: 'child', roundsLeft: 3 }])
   })
 })

@@ -15,7 +15,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { DEFAULT_SETTINGS, REMINDER_MODES, SUBAGENT_MODES, type NotifyMode, type NotifySettings, type PluginLanguage, type ReminderMode, type SoundId, type SoundLibrary, type SubagentMode } from '../types.ts'
+import { DEFAULT_SETTINGS, REMINDER_MODES, SUBAGENT_MODES, type NotifyMode, type NotifySettings, type PluginLanguage, type ReminderMode, type SoundId, type SoundLibrary, type SubagentMode, type ViewedSessionMode } from '../types.ts'
 import {
   SCENARIO_IDS,
   type NotifyScenario,
@@ -27,6 +27,8 @@ import { shortScenarioKey } from './notifier.ts'
 import { SoundPicker } from './SoundPicker.tsx'
 import { TextPicker } from './TextPicker.tsx'
 import { TextManager } from './TextManager.tsx'
+import { ExemptionManager } from './ExemptionManager.tsx'
+import type { SessionChoiceData } from './session-choices.ts'
 import { scenarioEnabled } from './decision.ts'
 import type { SettingsStore } from './settings.ts'
 import type { TextStore } from './texts.ts'
@@ -73,6 +75,10 @@ export interface NotifySectionInjected {
   setLanguage: (value: PluginLanguage) => void
   /** Re-render when the effective language changes (the store or the DSH locale). */
   subscribeLanguage: (listener: () => void) => () => void
+  /** Current selectable sessions for the temporary-exemption picker. */
+  sessionChoices: () => SessionChoiceData
+  /** Subscribe to session/workspace list changes. */
+  subscribeSessionChoices: (listener: () => void) => () => void
 }
 
 /** Full section props: runtime share + injected face + the locale seat. */
@@ -175,6 +181,13 @@ const SUBAGENT_GEARS: ReadonlyArray<{ value: SubagentMode; labelKey: NotifyKey; 
   { value: 'silent', labelKey: 'settings.situations.subagentSilent', descKey: 'settings.situations.subagentSilentDesc' },
   { value: 'quiet', labelKey: 'settings.situations.subagentQuiet', descKey: 'settings.situations.subagentQuietDesc' },
   { value: 'all', labelKey: 'settings.situations.subagentAll', descKey: 'settings.situations.subagentAllDesc' },
+]
+
+/** The viewed-session choices, in presentation order. */
+const VIEWED_OPTIONS: ReadonlyArray<{ value: ViewedSessionMode; labelKey: NotifyKey; descKey: NotifyKey }> = [
+  { value: 'background', labelKey: 'settings.scope.viewedBackground', descKey: 'settings.scope.viewedBackgroundDesc' },
+  { value: 'never', labelKey: 'settings.scope.viewedNever', descKey: 'settings.scope.viewedNeverDesc' },
+  { value: 'always', labelKey: 'settings.scope.viewedAlways', descKey: 'settings.scope.viewedAlwaysDesc' },
 ]
 
 /** The locale key of each selectable sound; an unknown id falls back to the first. */
@@ -556,6 +569,61 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
           ))}
           <div className="dsh_notify_rowDesc">{t('settings.mode.desc')}</div>
         </div>
+        <div className="dsh_notify_scopeBlock">
+          <div className="dsh_notify_scopeTitle">{t('settings.scope.title')}</div>
+          <div className="dsh_notify_scopeGroup">
+            <div className="dsh_notify_scopeSubtitle">{t('settings.scope.viewedTitle')}</div>
+            <div className="dsh_notify_rowDesc">{t('settings.scope.viewedDesc')}</div>
+            {VIEWED_OPTIONS.map(option => (
+              <label key={option.value} className={formEnabled ? 'dsh_notify_modeRow' : 'dsh_notify_modeRow dsh_notify_modeRowDisabled'}>
+                <input
+                  type="radio"
+                  name="dsh-notify-viewed-session-mode"
+                  id={'dsh-notify-viewed-' + option.value}
+                  disabled={!formEnabled}
+                  checked={settings.viewedSessionMode === option.value}
+                  onChange={() => {
+                    props.set({ viewedSessionMode: option.value })
+                  }}
+                />
+                <span className="dsh_notify_modeText">
+                  <span className="dsh_notify_rowLabel">{t(option.labelKey)}</span>
+                  <span className="dsh_notify_rowDesc">{t(option.descKey)}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <div className="dsh_notify_scopeGroup">
+            <div className="dsh_notify_scopeSubtitle">{t('settings.situations.subagentTitle')}</div>
+            <div className="dsh_notify_rowDesc">{t('settings.situations.subagentDesc')}</div>
+            {SUBAGENT_GEARS.map(gear => (
+              <label key={gear.value} className={formEnabled ? 'dsh_notify_modeRow' : 'dsh_notify_modeRow dsh_notify_modeRowDisabled'}>
+                <input
+                  type="radio"
+                  name="dsh-notify-subagent-mode"
+                  id={'dsh-notify-subagent-' + gear.value}
+                  disabled={!formEnabled}
+                  checked={settings.subagentMode === gear.value}
+                  onChange={() => {
+                    props.set({ subagentMode: gear.value })
+                  }}
+                />
+                <span className="dsh_notify_modeText">
+                  <span className="dsh_notify_rowLabel">{t(gear.labelKey)}</span>
+                  <span className="dsh_notify_rowDesc">{t(gear.descKey)}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <ExemptionManager
+            settings={settings}
+            set={props.set}
+            t={t}
+            sessionChoices={props.sessionChoices}
+            subscribeSessionChoices={props.subscribeSessionChoices}
+            disabled={!formEnabled}
+          />
+        </div>
       </div>
 
       <div className="dsh_notify_card">
@@ -587,27 +655,6 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
           />
         </div>
         <div className="dsh_notify_subcard">
-          <div className="dsh_notify_subcardTitle">{t('settings.situations.subagentTitle')}</div>
-          <div className="dsh_notify_rowDesc">{t('settings.situations.subagentDesc')}</div>
-          {SUBAGENT_GEARS.map(gear => (
-            <label key={gear.value} className={formEnabled ? 'dsh_notify_modeRow' : 'dsh_notify_modeRow dsh_notify_modeRowDisabled'}>
-              <input
-                type="radio"
-                name="dsh-notify-subagent-mode"
-                disabled={!formEnabled}
-                checked={settings.subagentMode === gear.value}
-                onChange={() => {
-                  props.set({ subagentMode: gear.value })
-                }}
-              />
-              <span className="dsh_notify_modeText">
-                <span className="dsh_notify_rowLabel">{t(gear.labelKey)}</span>
-                <span className="dsh_notify_rowDesc">{t(gear.descKey)}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-        <div className="dsh_notify_subcard">
           <div className="dsh_notify_subcardTitle">{t('settings.situations.pendingTitle')}</div>
           <div className="dsh_notify_rowDesc">{t('settings.situations.pendingDesc')}</div>
           {PENDING.map(entry => (
@@ -623,30 +670,6 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
               }}
             />
           ))}
-        </div>
-        <div className="dsh_notify_subcard">
-          <div className="dsh_notify_subcardTitle">{t('settings.situations.viewedTitle')}</div>
-          <div className="dsh_notify_rowDesc">{t('settings.situations.viewedDesc')}</div>
-          <Toggle
-            id="dsh-notify-notifyForeground"
-            checked={settings.notifyForeground}
-            disabled={!formEnabled}
-            label={t('settings.situations.foregroundLabel')}
-            desc={t('settings.situations.foregroundLabelDesc')}
-            onChange={checked => {
-              props.set({ notifyForeground: checked })
-            }}
-          />
-          <Toggle
-            id="dsh-notify-notifyViewedUnfocused"
-            checked={settings.notifyForeground || settings.notifyViewedUnfocused}
-            disabled={!formEnabled || settings.notifyForeground}
-            label={t('settings.situations.viewedLabel')}
-            desc={t('settings.situations.viewedLabelDesc')}
-            onChange={checked => {
-              props.set({ notifyViewedUnfocused: checked })
-            }}
-          />
         </div>
       </div>
 

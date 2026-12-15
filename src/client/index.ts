@@ -30,6 +30,7 @@ import {
   scenarioOfPending,
   scenarioOfReason,
   scenarioSound,
+  viewedSessionSuppressed,
 } from './decision.ts'
 import { NS, en, fmt, zh } from './locales.ts'
 import { createTranslator, resolveLanguage, type ResolvedLanguage } from './language.ts'
@@ -74,11 +75,14 @@ import {
   newPending,
   recentlyKeyed,
   turnAdvance,
+  viewedSessionIdsOf,
 } from './runner.ts'
 import { NotifySettingsSection, type NotifySectionInjected } from './SettingsSection.tsx'
 import { createSettingsStore } from './settings.ts'
 import { createTextStore } from './texts.ts'
 import { adoptStyles } from './styles.ts'
+import { consumeExemptionRound, isExempt } from './exemptions.ts'
+import { buildSessionChoices, type SessionChoiceData } from './session-choices.ts'
 
 /**
  * Required client services: the session list, the slot registry, the locale
@@ -109,6 +113,14 @@ interface WorkspaceFace {
   openSession?(target: unknown): void
 }
 
+/** The observable workspace list used to group sessions in the exemption picker. */
+interface WorkspacesFace {
+  readonly list?: {
+    getSnapshot(): unknown
+    subscribe(listener: () => void): () => void
+  }
+}
+
 /** How often unanswered waits are re-checked, in milliseconds. */
 export const REMINDER_TICK_MS = 30_000
 
@@ -124,28 +136,30 @@ function waitKey(sessionId: string, requestId: string): string {
  * Whether a due reminder may be delivered to the desktop notification.
  *
  * A reminder is consumed only when a delivery really happens. A wait that is due
- * while the only channel is muted (the window focused on the viewed session, a
- * subagent switched to `silent` mid-wait) must stay unconsumed, so if the user
- * later backgrounds the window or changes the gear, the same reminder fires
- * then. `once` and `sticky` would otherwise lose the only reminder they are
- * allowed.
+ * while it is muted (the window focused on the viewed session, a subagent
+ * switched to `silent` mid-wait) must stay unconsumed, so if the user later
+ * backgrounds the window or changes the gear, the same reminder fires then.
+ * `once` and `sticky` would otherwise lose the only reminder they are allowed.
+ * An active exemption bypasses the two session-level rules; the caller's
+ * `dueReminders` already enforces the master and situation switches.
  * @param settings - the live settings.
- * @param _sessionId - the wait's session (kept for the call-site signature).
- * @param subagentSilent - whether the session is a subagent on the `silent` gear.
+ * @param subagentSilent - whether the session is a non-exempt subagent on the `silent` gear.
  * @param viewedMatch - whether the session is the one being viewed.
  * @param focused - whether the window has focus.
+ * @param exempt - whether the session has an active temporary exemption.
  * @returns whether the desktop notification should fire.
  */
 export function reminderDelivery(
   settings: NotifySettings,
-  _sessionId: string,
   subagentSilent: boolean,
   viewedMatch: boolean,
   focused: boolean,
+  exempt = false,
 ): { desktop: boolean } {
-  const desktopMuted = subagentSilent || (viewedMatch && focused && settings.notifyForeground)
-    || (viewedMatch && !settings.notifyViewedUnfocused)
-  return { desktop: !desktopMuted }
+  if (exempt) return { desktop: true }
+  if (subagentSilent) return { desktop: false }
+  if (viewedMatch && viewedSessionSuppressed(settings, focused)) return { desktop: false }
+  return { desktop: true }
 }
 
 /**
@@ -190,63 +204,36 @@ export function apply(ctx: ClientContext): void {
   // collide in one bundle.
   const sessions = ctx.get('sessions') as unknown as SessionsListFace
   const workspace = ctx.get('uiWorkspace') as WorkspaceFace | undefined
-  const recent = new Map<string, number>()
-  /**
-   * The session the user is currently viewing: the last one they opened in the
-   * sidebar. DSH exposes no "currently open session" signal, so we learn it by
-   * observing `openSession`. Until the first navigation it is undefined, and the
-   * per-session muting rule then simply does nothing.
-   */
-  let activeSessionId: string | undefined = undefined
-  /**
-   * Extract a session id from an `openSession` argument (a bare id, or a
-   * subagent address carrying one) and remember it as the viewed session.
-   * @param target - the argument the workspace service was called with.
-   */
-  const trackViewedSession = (target: unknown): void => {
-    const id = typeof target === 'string'
-      ? target
-      : (target !== null && typeof target === 'object' && typeof (target as { sessionId?: unknown }).sessionId === 'string'
-        ? (target as { sessionId: string }).sessionId
-        : undefined)
-    if (id !== undefined) activeSessionId = id
-  }
-  // Observe every `openSession` navigation by wrapping the method on the same
-  // service instance the UI uses. A sidebar click then records the viewed
-  // session. If the instance cannot be patched, the feature degrades to a no-op
-  // rather than throwing.
-  if (workspace !== undefined && typeof workspace.openSession === 'function') {
-    const originalOpen = (workspace.openSession as (target: unknown) => void).bind(workspace)
+  // Read the workspace list lazily: another client plugin provides it, and the
+  // order in which the two bundles finish applying is not ours to control.
+  const workspaces = (): WorkspacesFace | undefined => {
     try {
-      const descriptor = Object.getOwnPropertyDescriptor(workspace, 'openSession')
-      const wrapper = (target: unknown): void => {
-        trackViewedSession(target)
-        originalOpen(target)
-      }
-      Object.defineProperty(workspace, 'openSession', {
-        configurable: true,
-        writable: true,
-        value: wrapper,
-      })
-      // Dispose with the plugin so a re-registered / re-activated copy does not
-      // stack another wrapper over this one. Only restore what we changed when
-      // `openSession` is still this wrapper: another component that later
-      // replaced it owns the property now, and overwriting that would silently
-      // drop its behaviour. When the original property was inherited (no own
-      // descriptor), the wrapper is an own property shadowing the prototype, so
-      // disposal deletes it to let the prototype's method show through again.
-      ctx.effect(() => {
-        return () => {
-          if ((workspace as { openSession?: unknown }).openSession !== wrapper) return
-          if (descriptor === undefined) {
-            delete (workspace as { openSession?: unknown }).openSession
-          } else {
-            Object.defineProperty(workspace, 'openSession', descriptor)
-          }
-        }
-      }, 'dsh-notify-desktop: openSession observer')
+      return ctx.get('workspaces') as unknown as WorkspacesFace | undefined
     } catch {
-      report('could not observe openSession; viewed-session muting disabled')
+      return undefined
+    }
+  }
+  const recent = new Map<string, number>()
+  /** Cached picker model; rebuilt only when the session or workspace snapshot changes. */
+  let cachedChoicesList: unknown
+  let cachedChoicesWorkspaces: unknown
+  let cachedChoices: SessionChoiceData | undefined
+  const sessionChoices = (): SessionChoiceData => {
+    const list = sessions.list.getSnapshot()
+    const ws = workspaces()?.list?.getSnapshot()
+    if (cachedChoices !== undefined && cachedChoicesList === list && cachedChoicesWorkspaces === ws) return cachedChoices
+    cachedChoicesList = list
+    cachedChoicesWorkspaces = ws
+    cachedChoices = buildSessionChoices(list as unknown as { byId?: unknown }, ws as never)
+    return cachedChoices
+  }
+  /** Subscribe to both snapshots so an open exemption picker follows live changes. */
+  const subscribeSessionChoices = (listener: () => void): (() => void) => {
+    const offList = sessions.list.subscribe(listener)
+    const offWorkspaces = workspaces()?.list?.subscribe(listener)
+    return () => {
+      offList()
+      offWorkspaces?.()
     }
   }
   /** Last logged projection shape per session (diagnostics only). */
@@ -402,9 +389,11 @@ export function apply(ctx: ClientContext): void {
     const now = Date.now()
     const focused = isFocused()
     const sessionOrigin = ask.sessionOrigin ?? (isSubagentSession(ask.sessionId) ? 'subagent' : undefined)
-    // The `silent` gear drops a child's waits entirely: no toast, and no wait
-    // entry either, so its reminder cannot fire later.
-    const silencedChild = sessionOrigin === 'subagent' && settings.subagentMode === 'silent'
+    const viewed = viewedSessionIdsOf(sessions.list.getSnapshot() as unknown as { byId: Readonly<Record<string, unknown>> })
+    const exempt = isExempt(settings.exemptions, ask.sessionId)
+    // The `silent` gear drops a non-exempt child's waits entirely: no toast, and
+    // no wait entry either, so its reminder cannot fire later.
+    const silencedChild = !exempt && sessionOrigin === 'subagent' && settings.subagentMode === 'silent'
     const where = ask.kind + ' ' + ask.requestId + ' (' + ask.source + ')'
     const shared = askKey(ask.summary)
     if (ask.kind !== 'approval' && recentlyKeyed(recent, shared, now, ASK_TWIN_MS)) {
@@ -416,7 +405,8 @@ export function apply(ctx: ClientContext): void {
       trigger: { kind: 'pending', pending: ask.kind },
       sessionId: ask.sessionId,
       ...(sessionOrigin === undefined ? {} : { sessionOrigin }),
-      ...(activeSessionId === undefined ? {} : { activeSessionId }),
+      viewedSessionIds: viewed,
+      sessionExempt: exempt,
       focused,
       dedupeKey: ask.sessionId + ':request:' + ask.requestId,
       now,
@@ -434,8 +424,8 @@ export function apply(ctx: ClientContext): void {
         lastRemindedAt: 0,
       })
     }
-    const mutedViewed = decision === null && !settings.notifyViewedUnfocused
-      && activeSessionId !== undefined && ask.sessionId === activeSessionId
+    const mutedViewed = decision === null && !exempt && viewed.has(ask.sessionId)
+      && viewedSessionSuppressed(settings, focused)
     const delivery = decision === null
       ? (silencedChild ? 'suppressed (subagent silent)' : mutedViewed ? 'suppressed (viewed session)' : 'suppressed')
       : isSoundOnly(settings) ? 'sound-only' : 'toast'
@@ -529,15 +519,18 @@ export function apply(ctx: ClientContext): void {
     const settings = store.getSnapshot()
     const now = Date.now()
     const focused = isFocused()
-    // Two suppression inputs for the viewed session: whether its window is
-    // focused right now, and whether the user is viewing it (tracked via
-    // `openSession`, because DSH exposes no "currently open session" signal of its
-    // own). A session that is NOT the one being viewed still notifies even while
-    // the window is focused — it is not on screen. The foreground test only bites
-    // when this session is the viewed one; the foreground toggle opts out.
+    // The viewed set comes straight from DSH's `mainView` retention on the
+    // session list. That one source covers sidebar clicks, launch restoration,
+    // new sessions/workspaces, subagent addresses and archive/clear. Other
+    // sessions still notify while DSH is focused; the viewed mode governs only
+    // the one session currently shown.
+    const viewed = viewedSessionIdsOf(state as unknown as { byId: Readonly<Record<string, unknown>> })
+    let exemptions = settings.exemptions
     for (const id of state.ids) {
       const summary = state.byId[id]
       if (summary === undefined) continue
+      const isViewedSession = viewed.has(id)
+      const sessionExempt = isExempt(exemptions, id)
       const sessionOrigin = (summary as unknown as SessionRowOrigin).origin
       const projection = summary.projectionValues?.[NOTIFY_PROJECTION_KEY]
       // The projection unit reuses its view reference while nothing it folds
@@ -564,7 +557,8 @@ export function apply(ctx: ClientContext): void {
       }
 
       // --- finished turns -------------------------------------------------
-      const advanced = turnAdvance(observedTurn.get(id), projection)
+      const previousTurn = observedTurn.get(id)
+      const advanced = turnAdvance(previousTurn, projection)
       observedTurn.set(id, advanced.nextTurn)
       // A turn the fold only just caught up with is history, not news.
       const turnIsFresh = projection !== undefined && isFresh(projection.updatedAt, now)
@@ -589,16 +583,16 @@ export function apply(ctx: ClientContext): void {
             trigger,
             sessionId: id,
             ...(sessionOrigin === undefined ? {} : { sessionOrigin }),
-            ...(activeSessionId === undefined ? {} : { activeSessionId }),
+            viewedSessionIds: viewed,
+            sessionExempt,
             focused,
             dedupeKey,
             now,
             recent,
           })
-        const isViewedSession = activeSessionId !== undefined && id === activeSessionId
-        const mutedSubagent = decision === null && sessionOrigin === 'subagent'
-        const mutedViewed = decision === null && isViewedSession
-          && (!settings.notifyViewedUnfocused || (focused && settings.notifyForeground))
+        const mutedSubagent = decision === null && !sessionExempt && sessionOrigin === 'subagent'
+        const mutedViewed = decision === null && !sessionExempt && isViewedSession
+          && viewedSessionSuppressed(settings, focused)
         const delivery = decision === null
           ? (mutedSubagent ? 'suppressed (subagent ' + settings.subagentMode + ')' : mutedViewed ? 'suppressed (viewed session)' : 'suppressed')
           : isSoundOnly(settings) ? 'sound-only' : 'toast'
@@ -626,6 +620,17 @@ export function apply(ctx: ClientContext): void {
             })
           }
           rememberDecision(recent, dedupeKey, now)
+        }
+      }
+      // Exemption rounds count finished turns, not delivered toasts: consume for
+      // every newly observed turn (even if stale, or its reason is not a
+      // notifiable one), and by how many turns the projection advanced.
+      if (sessionExempt && projection !== undefined && advanced.fresh && previousTurn !== undefined) {
+        const completed = projection.turn - previousTurn
+        if (completed > 0) {
+          const nextExemptions = consumeExemptionRound(exemptions, id, completed)
+          exemptions = nextExemptions
+          store.update({ exemptions: nextExemptions })
         }
       }
 
@@ -795,6 +800,7 @@ export function apply(ctx: ClientContext): void {
     const settings = store.getSnapshot()
     const now = Date.now()
     const focused = isFocused()
+    const viewed = viewedSessionIdsOf(sessions.list.getSnapshot() as unknown as { byId: Readonly<Record<string, unknown>> })
     const minutes = String(settings.remindAfterMinutes)
     for (const due of dueReminders([...waits.values()], settings, now)) {
       const wait = waits.get(due.key)
@@ -803,14 +809,15 @@ export function apply(ctx: ClientContext): void {
       // A child switched to `silent` after its wait was tracked is muted; a
       // foreground-gated or always-muted viewed session keeps its reminder
       // unconsumed until it can actually be delivered.
-      const subagentSilent = settings.subagentMode === 'silent' && isSubagentSession(due.sessionId)
-      const viewedMatch = activeSessionId !== undefined && due.sessionId === activeSessionId
+      const exempt = isExempt(settings.exemptions, due.sessionId)
+      const subagentSilent = !exempt && settings.subagentMode === 'silent' && isSubagentSession(due.sessionId)
+      const viewedMatch = viewed.has(due.sessionId)
       const { desktop: desktopFires } = reminderDelivery(
         settings,
-        due.sessionId,
         subagentSilent,
         viewedMatch,
         focused,
+        exempt,
       )
       if (!desktopFires) continue
       waits.set(due.key, { ...wait, reminded: true, lastRemindedAt: now })
@@ -963,6 +970,10 @@ export function apply(ctx: ClientContext): void {
   }, 'dsh-notify-desktop: reminder timer')
 
   ctx.effect(() => {
+    // Prime the OS-level foreground answer at startup: document.hasFocus() can be
+    // false while DSH is still the foreground window (focus in an internal view),
+    // and the first 2 s poll used to leave the plugin thinking the user was away.
+    refreshHostFocus(true)
     const timer = setInterval(pollQuestions, QUESTION_POLL_MS)
     return () => {
       clearInterval(timer)
@@ -985,6 +996,8 @@ export function apply(ctx: ClientContext): void {
         sendTest,
         previewScenario,
         texts,
+        sessionChoices,
+        subscribeSessionChoices,
         pickFile: pickSoundFile,
         loadLibrary: soundLibrary,
         importSound,

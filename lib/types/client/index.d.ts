@@ -28,19 +28,20 @@ export declare const QUESTION_POLL_MS = 2000;
  * Whether a due reminder may be delivered to the desktop notification.
  *
  * A reminder is consumed only when a delivery really happens. A wait that is due
- * while the only channel is muted (the window focused on the viewed session, a
- * subagent switched to `silent` mid-wait) must stay unconsumed, so if the user
- * later backgrounds the window or changes the gear, the same reminder fires
- * then. `once` and `sticky` would otherwise lose the only reminder they are
- * allowed.
+ * while it is muted (the window focused on the viewed session, a subagent
+ * switched to `silent` mid-wait) must stay unconsumed, so if the user later
+ * backgrounds the window or changes the gear, the same reminder fires then.
+ * `once` and `sticky` would otherwise lose the only reminder they are allowed.
+ * An active exemption bypasses the two session-level rules; the caller's
+ * `dueReminders` already enforces the master and situation switches.
  * @param settings - the live settings.
- * @param _sessionId - the wait's session (kept for the call-site signature).
- * @param subagentSilent - whether the session is a subagent on the `silent` gear.
+ * @param subagentSilent - whether the session is a non-exempt subagent on the `silent` gear.
  * @param viewedMatch - whether the session is the one being viewed.
  * @param focused - whether the window has focus.
+ * @param exempt - whether the session has an active temporary exemption.
  * @returns whether the desktop notification should fire.
  */
-export declare function reminderDelivery(settings: NotifySettings, _sessionId: string, subagentSilent: boolean, viewedMatch: boolean, focused: boolean): {
+export declare function reminderDelivery(settings: NotifySettings, subagentSilent: boolean, viewedMatch: boolean, focused: boolean, exempt?: boolean): {
     desktop: boolean;
 };
 /**

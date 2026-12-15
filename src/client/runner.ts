@@ -100,3 +100,24 @@ export function liveRequestIds(pending: readonly PendingInteraction[]): Set<stri
   return new Set(pending.map(entry => entry.requestId))
 }
 
+/**
+ * The sessions currently shown in the main view, read from DSH's own session
+ * list. `retainedBy.mainView` is maintained by the UiWorkspace service's single
+ * replaceMain path, so it covers sidebar clicks, launch restoration, new
+ * sessions/workspaces, subagent addresses and archive/clear alike. No method
+ * wrapper or click tracking is needed.
+ * @param list - a SessionListState-shaped snapshot.
+ * @returns ids of rows with a positive `mainView` retention count.
+ */
+export function viewedSessionIdsOf(list: { readonly byId: Readonly<Record<string, unknown>> }): Set<string> {
+  const viewed = new Set<string>()
+  for (const [key, raw] of Object.entries(list.byId)) {
+    if (raw === null || typeof raw !== 'object') continue
+    const row = raw as { id?: unknown; retainedBy?: unknown }
+    const retained = row.retainedBy
+    if (retained === null || typeof retained !== 'object') continue
+    const count = (retained as Readonly<Record<string, unknown>>).mainView
+    if (typeof count === 'number' && count > 0) viewed.add(typeof row.id === 'string' && row.id !== '' ? row.id : key)
+  }
+  return viewed
+}

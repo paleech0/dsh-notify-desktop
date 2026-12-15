@@ -16,6 +16,11 @@ function settings(patch: Partial<NotifySettings> = {}): NotifySettings {
   return { ...DEFAULT_SETTINGS, ...patch }
 }
 
+/** A mainView-retained session set. */
+function viewed(...ids: string[]): Set<string> {
+  return new Set(ids)
+}
+
 /** One decision input with defaults. */
 function input(patch: Partial<Parameters<typeof decideNotification>[0]> = {}) {
   return {
@@ -90,47 +95,47 @@ describe('notification decision', () => {
     expect(decideNotification(input({ trigger: { kind: 'pending', pending: 'plan-review' } }))).not.toBeNull()
   })
 
-  it('suppresses the viewed session while DSH is in the foreground', () => {
+  it('suppresses the viewed session while DSH is in the foreground (default background mode)', () => {
     // Foreground-gating is conversation-scoped: a focused window silences only the
     // session you are actually viewing; other sessions still notify.
     expect(decideNotification(input({ focused: true }))).not.toBeNull()
-    expect(decideNotification(input({ focused: true, activeSessionId: 's1' }))).toBeNull()
-    expect(decideNotification(input({ focused: false, activeSessionId: 's1' }))).not.toBeNull()
+    expect(decideNotification(input({ focused: true, viewedSessionIds: viewed('s1') }))).toBeNull()
+    expect(decideNotification(input({ focused: false, viewedSessionIds: viewed('s1') }))).not.toBeNull()
   })
 
-  it('mutes the viewed session only when its always-mute switch is off', () => {
-    // Default (notifyViewedUnfocused on) + background: the viewed session notifies.
-    expect(decideNotification(input({ activeSessionId: 's1' }))).not.toBeNull()
-    expect(decideNotification(input({ activeSessionId: 's1', trigger: { kind: 'pending', pending: 'approval' } }))).not.toBeNull()
-    // Switch off: the viewed session (s1) is muted in every situation, even in the background.
-    expect(decideNotification(input({ activeSessionId: 's1', settings: settings({ notifyViewedUnfocused: false }) }))).toBeNull()
-    expect(decideNotification(input({ activeSessionId: 's1', settings: settings({ notifyViewedUnfocused: false }), trigger: { kind: 'pending', pending: 'approval' } }))).toBeNull()
+  it('mutes the viewed session in every state with the never mode', () => {
+    // Default (background mode) + background: the viewed session notifies.
+    expect(decideNotification(input({ viewedSessionIds: viewed('s1') }))).not.toBeNull()
+    expect(decideNotification(input({ viewedSessionIds: viewed('s1'), trigger: { kind: 'pending', pending: 'approval' } }))).not.toBeNull()
+    // Never mode: the viewed session (s1) is muted in every situation, even in the background.
+    expect(decideNotification(input({ viewedSessionIds: viewed('s1'), settings: settings({ viewedSessionMode: 'never' }) }))).toBeNull()
+    expect(decideNotification(input({ viewedSessionIds: viewed('s1'), settings: settings({ viewedSessionMode: 'never' }), trigger: { kind: 'pending', pending: 'approval' } }))).toBeNull()
     // A different session still notifies.
-    expect(decideNotification(input({ activeSessionId: 's2' }))).not.toBeNull()
+    expect(decideNotification(input({ viewedSessionIds: viewed('s2') }))).not.toBeNull()
     // No tracked session: nothing is muted by this rule.
     expect(decideNotification(input({ sessionId: 's1' }))).not.toBeNull()
     // Focused + viewing this session: the foreground rule silences it.
-    expect(decideNotification(input({ activeSessionId: 's1', focused: true }))).toBeNull()
+    expect(decideNotification(input({ viewedSessionIds: viewed('s1'), focused: true }))).toBeNull()
   })
 
-  it('lets the foreground rule and the viewed rule each silence the viewed session', () => {
+  it('lets background and never modes silence the viewed session, and always mode bypass it', () => {
     // Focus alone, on a session you are not viewing, does not silence it.
     expect(decideNotification(input({ focused: true }))).not.toBeNull()
-    // Turning the foreground switch off leaves that non-viewed session notifying.
-    expect(decideNotification(input({ focused: true, settings: settings({ notifyForeground: false }) }))).not.toBeNull()
-    // Focus + viewing the same session: the foreground switch silences it.
-    expect(decideNotification(input({ focused: true, activeSessionId: 's1' }))).toBeNull()
-    // Foreground switch off -> focus no longer silences even the viewed session.
+    // always mode leaves that non-viewed session notifying.
+    expect(decideNotification(input({ focused: true, settings: settings({ viewedSessionMode: 'always' }) }))).not.toBeNull()
+    // Focus + viewing the same session: background mode silences it.
+    expect(decideNotification(input({ focused: true, viewedSessionIds: viewed('s1') }))).toBeNull()
+    // always mode -> focus no longer silences even the viewed session.
     expect(decideNotification(input({
       focused: true,
-      activeSessionId: 's1',
-      settings: settings({ notifyForeground: false }),
+      viewedSessionIds: viewed('s1'),
+      settings: settings({ viewedSessionMode: 'always' }),
     }))).not.toBeNull()
-    // The viewed always-mute switch silences the viewed session regardless of focus.
+    // never mode silences the viewed session regardless of focus.
     expect(decideNotification(input({
       focused: false,
-      activeSessionId: 's1',
-      settings: settings({ notifyViewedUnfocused: false }),
+      viewedSessionIds: viewed('s1'),
+      settings: settings({ viewedSessionMode: 'never' }),
     }))).toBeNull()
   })
 
@@ -238,16 +243,16 @@ describe('policy combination', () => {
     }))).toBeNull()
   })
 
-  it('mutes a viewed session with notifications disabled even while unfocused', () => {
+  it('never mode mutes a viewed session even while unfocused', () => {
     expect(decideNotification(input({
-      activeSessionId: 's1',
+      viewedSessionIds: viewed('s1'),
       focused: false,
-      settings: settings({ notifyViewedUnfocused: false }),
+      settings: settings({ viewedSessionMode: 'never' }),
     }))).toBeNull()
   })
 
-  it('notifies a viewed session with notifications enabled while unfocused', () => {
-    expect(decideNotification(input({ activeSessionId: 's1', focused: false }))).not.toBeNull()
+  it('background mode notifies a viewed session while unfocused', () => {
+    expect(decideNotification(input({ viewedSessionIds: viewed('s1'), focused: false }))).not.toBeNull()
   })
 
   it('applies the Mnemon idle-review rule to the desktop notification', () => {
@@ -262,5 +267,25 @@ describe('policy combination', () => {
     // A non-completed reason is not affected by the Mnemon rule at all.
     const errorTurn = { kind: 'turn', reason: 'error', mnemonIdleReview: true } as const
     expect(decideNotification(input({ trigger: errorTurn }))).not.toBeNull()
+  })
+  it('lets an exempt session bypass the subagent gear and the viewed-session mode', () => {
+    const exempt = { sessionOrigin: 'subagent', sessionExempt: true } as const
+    expect(decideNotification(input({ ...exempt, settings: settings({ subagentMode: 'silent' }) }))).not.toBeNull()
+    expect(decideNotification(input({
+      ...exempt,
+      viewedSessionIds: viewed('s1'),
+      focused: true,
+      settings: settings({ viewedSessionMode: 'never' }),
+    }))).not.toBeNull()
+  })
+
+  it('does not let an exemption bypass the master, situation or Mnemon rules', () => {
+    const exempt = { sessionExempt: true } as const
+    expect(decideNotification(input({ ...exempt, settings: settings({ enabled: false }) }))).toBeNull()
+    expect(decideNotification(input({ ...exempt, settings: settings({ notifyCompleted: false }) }))).toBeNull()
+    expect(decideNotification(input({
+      ...exempt,
+      trigger: { kind: 'turn', reason: 'completed', mnemonIdleReview: true },
+    }))).toBeNull()
   })
 })

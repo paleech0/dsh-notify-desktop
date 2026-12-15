@@ -162,6 +162,27 @@ export type ReminderMode = (typeof REMINDER_MODES)[number];
 export declare const SUBAGENT_MODES: readonly ["silent", "quiet", "all"];
 /** One subagent notification mode. */
 export type SubagentMode = (typeof SUBAGENT_MODES)[number];
+/**
+ * How the session open in the main view (the one the user is looking at) is
+ * treated. `background`: stay quiet while it is on screen, notify once the
+ * user is away; `never`: always mute it; `always`: always notify it like any
+ * other session (no duplicate suppression for the viewed session).
+ */
+export declare const VIEWED_SESSION_MODES: readonly ["background", "never", "always"];
+/** One viewed-session notification mode. */
+export type ViewedSessionMode = (typeof VIEWED_SESSION_MODES)[number];
+/**
+ * One temporary per-session exemption. It bypasses the two session-level rules
+ * (viewed-session mode and subagent gear) while the master switch and the
+ * situation switches still apply. `roundsLeft` counts the session's finished
+ * turns the exemption still covers.
+ */
+export interface SessionExemption {
+    /** Session this exemption applies to. */
+    readonly sessionId: string;
+    /** Further finished turns of this session that stay exempt (1..99). */
+    readonly roundsLeft: number;
+}
 /** The built-in title: what the composed title was before templates existed. */
 export declare const DEFAULT_TITLE_TEMPLATE = "{\u5DE5\u4F5C\u533A} \u00B7 {\u72B6\u6001}";
 /** The built-in body: just the summary. */
@@ -207,24 +228,14 @@ export interface NotifySettings {
     /** Notify while a session waits for a plan review. */
     readonly notifyPlanReview: boolean;
     /**
-     * When on, the session you are currently viewing (the one you last opened in
-     * the sidebar) still notifies you when DSH is in the background, because you
-     * are not looking at it then. When off, that session is muted in every
-     * situation — its outcome is already on screen. The foreground case is already
-     * covered by the window-focus suppression: while DSH has focus nothing toasts,
-     * the viewed session included. The client learns which session is viewed by
-     * observing `openSession`; DSH exposes no "currently open session" signal.
+     * How the session currently open in the main view is treated. The viewed
+     * session comes from DSH's own `mainView` retention on the session list, not
+     * from an observed click. Only that one session is governed here; other
+     * sessions are unaffected.
      */
-    readonly notifyViewedUnfocused: boolean;
-    /**
-     * When on (the default), nothing notifies while DSH is the foreground window:
-     * the outcome is already on screen, so a notification would duplicate what the
-     * user is looking at. Turning this off lets desktop notifications fire even
-     * while DSH holds focus. While this is on, the viewed-session toggle above is
-     * locked on (the UI shows it greyed and checked), because the only thing that
-     * mutes a viewed session then is this focus rule.
-     */
-    readonly notifyForeground: boolean;
+    readonly viewedSessionMode: ViewedSessionMode;
+    /** Temporary per-session exemptions from the two session-level rules. */
+    readonly exemptions: readonly SessionExemption[];
     /** Minutes an unanswered blocking interaction may wait before one reminder. */
     readonly remindAfterMinutes: number;
     /** What that reminder does: once, repeating, or a toast that stays until dismissed. */

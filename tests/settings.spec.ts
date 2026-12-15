@@ -116,24 +116,34 @@ describe('notification settings store', () => {
     expect(store.getSnapshot().subagentMode).toBe('all')
   })
 
-  it('defaults the foreground and viewed switches to on and clamps non-booleans', () => {
-    const defaults = readSettings(memory())
-    expect(defaults.notifyForeground).toBe(true)
-    expect(defaults.notifyViewedUnfocused).toBe(true)
-    const stored = readSettings(memory({
-      [PERSIST_KEY]: JSON.stringify({
-        notifyForeground: false,
-        notifyViewedUnfocused: 'yes',
-      }),
-    }))
-    expect(stored.notifyForeground).toBe(false)
-    // A non-boolean falls back to the default (true), like the other switches.
-    expect(stored.notifyViewedUnfocused).toBe(true)
-    // The store passes the switch through, leaving its sibling untouched.
+  it('defaults viewed-session mode to background and migrates the old two switches', () => {
+    expect(readSettings(memory()).viewedSessionMode).toBe('background')
+    expect(readSettings(memory({ [PERSIST_KEY]: JSON.stringify({ notifyViewedUnfocused: true, notifyForeground: false }) })).viewedSessionMode).toBe('always')
+    expect(readSettings(memory({ [PERSIST_KEY]: JSON.stringify({ notifyViewedUnfocused: false, notifyForeground: true }) })).viewedSessionMode).toBe('never')
+    expect(readSettings(memory({ [PERSIST_KEY]: JSON.stringify({ notifyViewedUnfocused: false, notifyForeground: false }) })).viewedSessionMode).toBe('never')
+    // The new shape wins over legacy leftovers.
+    expect(readSettings(memory({ [PERSIST_KEY]: JSON.stringify({ viewedSessionMode: 'always', notifyViewedUnfocused: false }) })).viewedSessionMode).toBe('always')
+    expect(readSettings(memory({ [PERSIST_KEY]: JSON.stringify({ viewedSessionMode: 'bogus' }) })).viewedSessionMode).toBe('background')
     const store = createSettingsStore(memory())
-    store.update({ notifyForeground: false })
-    expect(store.getSnapshot().notifyForeground).toBe(false)
-    expect(store.getSnapshot().notifyViewedUnfocused).toBe(true)
+    store.update({ viewedSessionMode: 'never' })
+    expect(store.getSnapshot().viewedSessionMode).toBe('never')
+  })
+
+  it('clamps exemptions and drops invalid or duplicate entries', () => {
+    expect(readSettings(memory()).exemptions).toEqual([])
+    const loaded = readSettings(memory({ [PERSIST_KEY]: JSON.stringify({ exemptions: [
+      { sessionId: 's1', roundsLeft: 3 },
+      { sessionId: 's1', roundsLeft: 8 },
+      { sessionId: 's2', roundsLeft: 0 },
+      { sessionId: '', roundsLeft: 2 },
+      null,
+    ] }) }))
+    expect(loaded.exemptions).toEqual([{ sessionId: 's1', roundsLeft: 3 }])
+    const store = createSettingsStore(memory())
+    store.update({ exemptions: [{ sessionId: 's2', roundsLeft: 99 }] })
+    expect(store.getSnapshot().exemptions).toEqual([{ sessionId: 's2', roundsLeft: 99 }])
+    store.update({ viewedSessionMode: 'never' })
+    expect(store.getSnapshot().exemptions).toEqual([{ sessionId: 's2', roundsLeft: 99 }])
   })
 
   it('clamps the reminder delay into range', () => {
