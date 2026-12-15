@@ -52,7 +52,7 @@ export function pendingEnabled(settings: NotifySettings, kind: PendingKind): boo
 
 /** What triggered this decision. */
 export type NotifyTrigger =
-  | { readonly kind: 'turn'; readonly reason: NotifyReason; readonly mnemonIdleReview?: boolean }
+  | { readonly kind: 'turn'; readonly reason: NotifyReason }
   | { readonly kind: 'pending'; readonly pending: PendingKind }
 
 /** The situation one turn-end reason belongs to. */
@@ -188,7 +188,7 @@ export interface DecisionInput {
   /**
    * Whether this session has an active temporary exemption. Exemptions bypass
    * only the two session-level rules (subagent gear and viewed-session mode);
-   * the master switch, situation switches and the Mnemon rule still apply.
+   * the master switch and situation switches still apply.
    */
   readonly sessionExempt?: boolean
   /** Whether the application window has focus. */
@@ -211,12 +211,10 @@ export interface DecisionInput {
 export function decideNotification(input: DecisionInput): NotifyDecision | null {
   const { settings, trigger } = input
   if (!settings.enabled) return null
-  if (trigger.kind === 'turn' && trigger.reason === 'completed'
-    && trigger.mnemonIdleReview === true && settings.silenceMnemonIdleReview) return null
   const scenario = scenarioOfTrigger(trigger)
   if (!scenarioEnabled(settings, scenario)) return null
   // Exempt sessions bypass the two session-level rules below; the master
-  // switch, the situation switch above and the Mnemon rule stay in force.
+  // switch and the situation switch above stay in force.
   if (input.sessionExempt !== true) {
     // A subagent session's finished turn is a step inside its parent turn: one
     // delegation would otherwise raise a burst of toasts for work nobody asked to

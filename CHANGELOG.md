@@ -27,6 +27,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - **Test notification button debounces rapid clicks** and shows a sending state while it is in progress.
 - **Viewed-session tracking no longer monkey-patches `openSession`**, so disabling or reloading the plugin leaves no wrapper behind, and the OS-level foreground answer is primed at startup.
 
+### Removed
+
+- **Silent Mnemon idle-review switch.** The dedicated switch, its setting, and the projection's Mnemon session/prompt detection were removed. Automatic review sessions are covered by the general subagent gears: quiet by default, with approvals and questions still following the chosen gear.
+
 ## [0.3.0] - 2026-12-13
 
 ### Changed

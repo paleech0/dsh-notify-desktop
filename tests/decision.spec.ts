@@ -40,14 +40,6 @@ describe('notification decision', () => {
     expect(decideNotification(input())).not.toBeNull()
   })
 
-  it('silences successful automatic Mnemon review by default and honours opt-out', () => {
-    const trigger = { kind: 'turn', reason: 'completed', mnemonIdleReview: true } as const
-    expect(decideNotification(input({ trigger }))).toBeNull()
-    expect(decideNotification(input({ trigger, settings: settings({ silenceMnemonIdleReview: false }) }))).not.toBeNull()
-    expect(decideNotification(input({ trigger: { ...trigger, reason: 'error' } }))).not.toBeNull()
-    expect(decideNotification(input({ trigger: { kind: 'pending', pending: 'approval' } }))).not.toBeNull()
-  })
-
   it('stays silent when the master switch is off', () => {
     expect(decideNotification(input({ settings: settings({ enabled: false }) }))).toBeNull()
   })
@@ -214,13 +206,6 @@ describe('notification decision', () => {
 })
 
 describe('policy combination', () => {
-  it('silences an automatic Mnemon review inside a subagent session too', () => {
-    // Both policies agree on silence: the Mnemon idle-review rule and the
-    // subagent quiet gear both suppress a completed subagent turn.
-    const trigger = { kind: 'turn', reason: 'completed', mnemonIdleReview: true } as const
-    expect(decideNotification(input({ trigger, sessionOrigin: 'subagent' }))).toBeNull()
-  })
-
   it('lets a subagent quiet-gear approval through while the turn is silent', () => {
     expect(decideNotification(input({
       sessionOrigin: 'subagent',
@@ -255,19 +240,6 @@ describe('policy combination', () => {
     expect(decideNotification(input({ viewedSessionIds: viewed('s1'), focused: false }))).not.toBeNull()
   })
 
-  it('applies the Mnemon idle-review rule to the desktop notification', () => {
-    const mnemon = { kind: 'turn', reason: 'completed', mnemonIdleReview: true } as const
-    // Silence on: suppressed.
-    expect(decideNotification(input({ trigger: mnemon }))).toBeNull()
-    // Silence off: decide normally.
-    expect(decideNotification(input({ trigger: mnemon, settings: settings({ silenceMnemonIdleReview: false }) }))).not.toBeNull()
-    // A non-Mnemon completed turn is never caught by the rule.
-    const ordinary = { kind: 'turn', reason: 'completed', mnemonIdleReview: false } as const
-    expect(decideNotification(input({ trigger: ordinary }))).not.toBeNull()
-    // A non-completed reason is not affected by the Mnemon rule at all.
-    const errorTurn = { kind: 'turn', reason: 'error', mnemonIdleReview: true } as const
-    expect(decideNotification(input({ trigger: errorTurn }))).not.toBeNull()
-  })
   it('lets an exempt session bypass the subagent gear and the viewed-session mode', () => {
     const exempt = { sessionOrigin: 'subagent', sessionExempt: true } as const
     expect(decideNotification(input({ ...exempt, settings: settings({ subagentMode: 'silent' }) }))).not.toBeNull()
@@ -279,13 +251,9 @@ describe('policy combination', () => {
     }))).not.toBeNull()
   })
 
-  it('does not let an exemption bypass the master, situation or Mnemon rules', () => {
+  it('does not let an exemption bypass the master or situation switches', () => {
     const exempt = { sessionExempt: true } as const
     expect(decideNotification(input({ ...exempt, settings: settings({ enabled: false }) }))).toBeNull()
     expect(decideNotification(input({ ...exempt, settings: settings({ notifyCompleted: false }) }))).toBeNull()
-    expect(decideNotification(input({
-      ...exempt,
-      trigger: { kind: 'turn', reason: 'completed', mnemonIdleReview: true },
-    }))).toBeNull()
   })
 })

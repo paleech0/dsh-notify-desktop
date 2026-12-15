@@ -24,7 +24,6 @@ export declare function pendingEnabled(settings: NotifySettings, kind: PendingKi
 export type NotifyTrigger = {
     readonly kind: 'turn';
     readonly reason: NotifyReason;
-    readonly mnemonIdleReview?: boolean;
 } | {
     readonly kind: 'pending';
     readonly pending: PendingKind;
@@ -113,7 +112,7 @@ export interface DecisionInput {
     /**
      * Whether this session has an active temporary exemption. Exemptions bypass
      * only the two session-level rules (subagent gear and viewed-session mode);
-     * the master switch, situation switches and the Mnemon rule still apply.
+     * the master switch and situation switches still apply.
      */
     readonly sessionExempt?: boolean;
     /** Whether the application window has focus. */

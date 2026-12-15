@@ -195,39 +195,6 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('tick() integration — Mnemon idle-review reaches the desktop notification', () => {
-  it('silences the desktop toast when Mnemon + silence is on', () => {
-    seedSettings({ silenceMnemonIdleReview: true })
-    const h = mount()
-    // Seed baseline: turn 0, no notification.
-    h.publish([{ id: 'root', projection: proj({ turn: 0 }) }])
-    // A successful automatic Mnemon review completes a turn.
-    h.publish([{ id: 'root', projection: proj({ turn: 1, reason: 'completed', mnemonIdleReview: true }) }])
-    expect(h.toast).not.toHaveBeenCalled()
-    expect(h.sound).not.toHaveBeenCalled()
-    h.dispose()
-  })
-
-  it('notifies on a Mnemon review when the silence setting is off', () => {
-    seedSettings({ silenceMnemonIdleReview: false })
-    const h = mount()
-    h.publish([{ id: 'root', projection: proj({ turn: 0 }) }])
-    h.publish([{ id: 'root', projection: proj({ turn: 1, reason: 'completed', mnemonIdleReview: true }) }])
-    expect(h.toast).toHaveBeenCalledTimes(1)
-    h.dispose()
-  })
-
-  it('keeps an ordinary completed turn unaffected by the Mnemon rule', () => {
-    seedSettings({ silenceMnemonIdleReview: true })
-    const h = mount()
-    h.publish([{ id: 'root', projection: proj({ turn: 0 }) }])
-    h.publish([{ id: 'root', projection: proj({ turn: 1, reason: 'completed', mnemonIdleReview: false }) }])
-    expect(h.toast).toHaveBeenCalledTimes(1)
-    h.dispose()
-  })
-
-})
-
 describe('tick() integration — multi-level parallel subagents (quiet / silent / all)', () => {
   it('A: single-level subagents are silent in quiet; the root completes normally', () => {
     seedSettings({ subagentMode: 'quiet' })

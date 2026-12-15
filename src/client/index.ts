@@ -569,12 +569,11 @@ export function apply(ctx: ClientContext): void {
       if (advanced.fresh && projection !== undefined && turnIsFresh) {
         const reason = asReason(projection.reason)
         const dedupeKey = id + ':turn:' + String(projection.turn)
-        // One trigger carries the Mnemon idle-review rule and every other
-        // turn-level rule into the decision.
+        // The turn-level decision gets the mapped reason and the session's
+        // origin/viewed/exemption state from the surrounding scope.
         const trigger = {
           kind: 'turn' as const,
           reason: reason as NonNullable<typeof reason>,
-          mnemonIdleReview: projection.mnemonIdleReview === true,
         }
         const decision = reason === undefined
           ? null

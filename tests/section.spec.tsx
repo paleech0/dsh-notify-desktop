@@ -157,9 +157,9 @@ describe('notification settings section', () => {
       zh['settings.situations.title'],
       zh['settings.customize.title'],
     ])
-    // Master, five outcomes, automatic review silence, and three waiting kinds.
-    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(10)
-    expect(container.querySelector<HTMLInputElement>('#dsh-notify-silence-mnemon-idle-review')?.checked).toBe(true)
+    // Master, five outcomes and three waiting kinds.
+    expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(9)
+    expect(container.querySelector('#dsh-notify-silence-mnemon-idle-review')).toBeNull()
     // Three delivery radios, three viewed-session modes and three subagent gears.
     expect(container.querySelectorAll('input[type="radio"]')).toHaveLength(9)
     // The session scope sits inside card 1, not as extra cards in card 2.
