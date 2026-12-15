@@ -1,4 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis';
+import type { ServerResponse } from 'node:http';
 /** Cordis plugin name (the Loader entry and the client bundle id). */
 export declare const name = "dsh-notify-desktop";
 /** Services required before load: the projection registry. */
@@ -23,6 +24,59 @@ export declare function renameSound(id: unknown, raw: unknown): {
 } | {
     problem: string;
 };
+/**
+ * The hard cap on one request body (bytes of UTF-8 text).
+ *
+ * The route bodies are small by design; 256 KiB is far beyond any legitimate
+ * use while still small enough that a hostile or buggy caller cannot make the
+ * host buffer an unbounded body. The limit is enforced while streaming, not by
+ * trusting `Content-Length`.
+ */
+export declare const MAX_BODY_BYTES: number;
+/**
+ * How reading a request body ended.
+ *
+ * The caller's `done` receives exactly one of these: the full body, or the
+ * failure that stopped the read. `too-large` and `stream-error` are distinct so
+ * the parser can answer each with the right status instead of collapsing both
+ * into one "invalid" answer.
+ */
+export type BodyReadOutcome = {
+    readonly ok: true;
+    readonly body: string;
+} | {
+    readonly ok: false;
+    readonly problem: 'too-large' | 'stream-error';
+};
+/**
+ * The outcome of parsing one request body.
+ *
+ * This is the one place the four possible results are told apart: a successful
+ * parse of *any* JSON value (JSON `null` included), a malformed body, a body
+ * over {@link MAX_BODY_BYTES}, and a body whose stream failed. A handler can
+ * therefore never mistake `null` — a legal JSON value — for a parse failure, and
+ * never write a second response after the parser already answered one.
+ */
+export type BodyParseResult = {
+    readonly ok: true;
+    readonly value: unknown;
+} | {
+    readonly ok: false;
+    readonly problem: 'too-large' | 'malformed-json' | 'stream-error';
+};
+/**
+ * Parse a request body's JSON, or answer the refusal and return the failure.
+ *
+ * On any failure this writes exactly one response (413 for an oversized body,
+ * 400 for malformed JSON or a stream error) and returns `{ ok: false }`, so the
+ * caller must stop immediately — the parser owns the response now. On success it
+ * returns `{ ok: true, value }` with `value` being whatever JSON held, `null`
+ * included, and writes nothing; the caller owns the response from there.
+ * @param outcome - the read outcome from {@link readBody}.
+ * @param res - the response to answer a refusal on.
+ * @returns the parse result.
+ */
+export declare function parseJsonBody(outcome: BodyReadOutcome, res: ServerResponse): BodyParseResult;
 /**
  * The identity half of the child script: pick the first candidate the OS
  * actually knows.

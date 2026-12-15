@@ -569,22 +569,102 @@ export function renameSound(id: unknown, raw: unknown): { name: string } | { pro
 }
 
 /**
- * Read a request body as UTF-8 text.
- * @param req - the raw request.
- * @param done - called once with the whole body ('' when it could not be read).
+ * The hard cap on one request body (bytes of UTF-8 text).
+ *
+ * The route bodies are small by design; 256 KiB is far beyond any legitimate
+ * use while still small enough that a hostile or buggy caller cannot make the
+ * host buffer an unbounded body. The limit is enforced while streaming, not by
+ * trusting `Content-Length`.
  */
-function readBody(req: IncomingMessage, done: (body: string) => void): void {
+export const MAX_BODY_BYTES = 256 * 1024
+
+/**
+ * How reading a request body ended.
+ *
+ * The caller's `done` receives exactly one of these: the full body, or the
+ * failure that stopped the read. `too-large` and `stream-error` are distinct so
+ * the parser can answer each with the right status instead of collapsing both
+ * into one "invalid" answer.
+ */
+export type BodyReadOutcome =
+  | { readonly ok: true; readonly body: string }
+  | { readonly ok: false; readonly problem: 'too-large' | 'stream-error' }
+
+/**
+ * Read a request body as UTF-8 text, bounded while streaming.
+ *
+ * Once the body exceeds {@link MAX_BODY_BYTES} the request is abandoned: the
+ * remaining chunks are discarded rather than buffered, and the caller's `done`
+ * receives `{ ok: false, problem: 'too-large' }` so it can answer a 413. The
+ * connection is not destroyed here — the caller still owns the response — but no
+ * more data is accumulated. A stream that errors before it ends reports
+ * `'stream-error'`.
+ * @param req - the raw request.
+ * @param done - called once with the read outcome.
+ */
+function readBody(req: IncomingMessage, done: (outcome: BodyReadOutcome) => void): void {
   let body = ''
+  let overflow = false
   req.setEncoding('utf8')
   req.on('data', chunk => {
+    if (overflow) return
     body += String(chunk)
+    if (Buffer.byteLength(body, 'utf8') > MAX_BODY_BYTES) {
+      overflow = true
+      body = ''
+    }
   })
   req.on('end', () => {
-    done(body)
+    done(overflow ? { ok: false, problem: 'too-large' } : { ok: true, body })
   })
   req.on('error', () => {
-    done('')
+    done({ ok: false, problem: 'stream-error' })
   })
+}
+
+/**
+ * The outcome of parsing one request body.
+ *
+ * This is the one place the four possible results are told apart: a successful
+ * parse of *any* JSON value (JSON `null` included), a malformed body, a body
+ * over {@link MAX_BODY_BYTES}, and a body whose stream failed. A handler can
+ * therefore never mistake `null` — a legal JSON value — for a parse failure, and
+ * never write a second response after the parser already answered one.
+ */
+export type BodyParseResult =
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly problem: 'too-large' | 'malformed-json' | 'stream-error' }
+
+/**
+ * Parse a request body's JSON, or answer the refusal and return the failure.
+ *
+ * On any failure this writes exactly one response (413 for an oversized body,
+ * 400 for malformed JSON or a stream error) and returns `{ ok: false }`, so the
+ * caller must stop immediately — the parser owns the response now. On success it
+ * returns `{ ok: true, value }` with `value` being whatever JSON held, `null`
+ * included, and writes nothing; the caller owns the response from there.
+ * @param outcome - the read outcome from {@link readBody}.
+ * @param res - the response to answer a refusal on.
+ * @returns the parse result.
+ */
+export function parseJsonBody(outcome: BodyReadOutcome, res: ServerResponse): BodyParseResult {
+  if (!outcome.ok) {
+    res.writeHead(outcome.problem === 'too-large' ? 413 : 400, { 'content-type': 'application/json; charset=utf-8' })
+    res.end(JSON.stringify({ ok: false, problem: outcome.problem }))
+    return { ok: false, problem: outcome.problem }
+  }
+  try {
+    return { ok: true, value: JSON.parse(outcome.body) }
+  } catch {
+    res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+    res.end(JSON.stringify({ ok: false, problem: 'malformed-json' }))
+    return { ok: false, problem: 'malformed-json' }
+  }
+}
+
+/** Whether a value is a plain non-array object (the only JSON shape a route body may be). */
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 /**
@@ -610,6 +690,10 @@ function handleSoundLibrary(req: IncomingMessage, res: ServerResponse): void {
 
 /**
  * Answer the import route: copy one picked file into the custom folder.
+ *
+ * The body must be an object carrying a string `file`; any other JSON value
+ * (null, an array, a string, a number) is not a usable request and is answered
+ * with a single 400 before any filesystem work happens.
  * @param req - the raw request (JSON body: { file }).
  * @param res - the raw response.
  */
@@ -619,15 +703,15 @@ function handleImportSound(req: IncomingMessage, res: ServerResponse): void {
     res.end()
     return
   }
-  readBody(req, body => {
-    let file = ''
-    try {
-      const parsed = JSON.parse(body) as { file?: unknown }
-      if (typeof parsed.file === 'string') file = parsed.file
-    } catch {
-      // Treated as a missing path below.
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
+    if (!isObject(parsed.value) || typeof parsed.value.file !== 'string') {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'invalid-body' }))
+      return
     }
-    const result = importSound(file)
+    const result = importSound(parsed.value.file)
     note('import sound: ' + ('name' in result ? result.name : result.error))
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify(result))
@@ -636,6 +720,9 @@ function handleImportSound(req: IncomingMessage, res: ServerResponse): void {
 
 /**
  * Answer the delete route: drop one imported custom sound.
+ *
+ * The body must be an object carrying a string `id`; any other JSON value is a
+ * single 400 before any filesystem work happens.
  * @param req - the raw request (JSON body: { id }).
  * @param res - the raw response.
  */
@@ -645,21 +732,25 @@ function handleDeleteSound(req: IncomingMessage, res: ServerResponse): void {
     res.end()
     return
   }
-  readBody(req, body => {
-    let id: unknown = ''
-    try {
-      id = (JSON.parse(body) as { id?: unknown }).id
-    } catch {
-      // A malformed body simply fails the delete.
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
+    if (!isObject(parsed.value) || typeof parsed.value.id !== 'string') {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'invalid-body' }))
+      return
     }
-    const ok = deleteSound(id)
-    note('delete sound: ' + String(id) + ' -> ' + String(ok))
+    const ok = deleteSound(parsed.value.id)
+    note('delete sound: ' + parsed.value.id + ' -> ' + String(ok))
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify({ ok }))
   })
 }
 /**
  * Answer the rename route: give one imported custom sound a new display name.
+ *
+ * The body must be an object carrying string `id` and `name`; any other JSON
+ * value is a single 400 before any filesystem work happens.
  * @param req - the raw request (JSON body: { id, name }).
  * @param res - the raw response.
  */
@@ -669,19 +760,17 @@ function handleRenameSound(req: IncomingMessage, res: ServerResponse): void {
     res.end()
     return
   }
-  readBody(req, body => {
-    let id: unknown = ''
-    let name: unknown = ''
-    try {
-      const parsed = JSON.parse(body) as { id?: unknown; name?: unknown }
-      id = parsed.id
-      name = parsed.name
-    } catch {
-      // A malformed body fails below.
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
+    if (!isObject(parsed.value) || typeof parsed.value.id !== 'string' || typeof parsed.value.name !== 'string') {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'invalid-body' }))
+      return
     }
-    const result = renameSound(id, name)
+    const result = renameSound(parsed.value.id, parsed.value.name)
     const ok = 'name' in result
-    note('rename sound: ' + String(id) + ' -> ' + String(name) + ' = ' + String(ok))
+    note('rename sound: ' + parsed.value.id + ' -> ' + parsed.value.name + ' = ' + String(ok))
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify(ok ? { ok: true, name: result.name } : { ok: false, problem: result.problem }))
   })
@@ -769,24 +858,25 @@ function handleTextTemplates(req: IncomingMessage, res: ServerResponse): void {
     res.end()
     return
   }
-  readBody(req, body => {
-    let parsed: { action?: unknown; scenario?: unknown; id?: unknown; template?: unknown } = {}
-    try {
-      parsed = JSON.parse(body) as typeof parsed
-    } catch {
-      // A malformed body is answered as a missing template below.
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
+    if (!isObject(parsed.value)) {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'malformed-json' }))
+      return
     }
-    if (parsed.action === 'delete') {
-      const result = deleteTextTemplate(root, parsed.scenario, parsed.id)
-      note('delete text: ' + String(parsed.scenario) + ' ' + String(parsed.id) + ' -> ' + String(result.ok))
+    if (parsed.value.action === 'delete') {
+      const result = deleteTextTemplate(root, parsed.value.scenario, parsed.value.id)
+      note('delete text: ' + String(parsed.value.scenario) + ' ' + String(parsed.value.id) + ' -> ' + String(result.ok))
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify(result.ok
         ? { ok: true, library: result.library }
         : { ok: false, problem: result.problem }))
       return
     }
-    const result = saveTextTemplate(root, parsed.scenario, parsed.template, parsed.id)
-    note('save text: ' + String(parsed.scenario) + ' -> ' + (result.ok ? result.template.id : result.problem))
+    const result = saveTextTemplate(root, parsed.value.scenario, parsed.value.template, parsed.value.id)
+    note('save text: ' + String(parsed.value.scenario) + ' -> ' + (result.ok ? result.template.id : result.problem))
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify(result.ok
       ? { ok: true, library: result.library, template: result.template }
@@ -1095,8 +1185,17 @@ function handleHostToast(req: IncomingMessage, res: ServerResponse): void {
     return
   }
   let body = ''
+  // `setEncoding('utf8')` makes Node decode each incoming Buffer through a
+  // `StringDecoder`, so a multi-byte UTF-8 character split across two HTTP
+  // chunks is reassembled correctly — appending `String(chunk)` per Buffer
+  // independently would mangle Chinese text and diagnostics. The size limit
+  // stays a character budget; a chunk larger than the remaining budget is
+  // truncated to it rather than allowed to overflow.
+  req.setEncoding('utf8')
   req.on('data', chunk => {
-    if (body.length < 8192) body += String(chunk)
+    if (body.length >= 8192) return
+    body += String(chunk)
+    if (body.length > 8192) body = body.slice(0, 8192)
   })
   req.on('end', () => {
     try {
@@ -1228,13 +1327,17 @@ function handleSound(req: IncomingMessage, res: ServerResponse): void {
     res.end()
     return
   }
-  readBody(req, body => {
-    let sound: unknown = undefined
-    try {
-      sound = (JSON.parse(body) as { sound?: unknown }).sound
-    } catch {
-      // Treated as an unknown id below, which falls back to the default event.
+  readBody(req, outcome => {
+    const parsed = parseJsonBody(outcome, res)
+    if (!parsed.ok) return
+    // The sound body is `{ sound?: string | boolean }`. A JSON null, array or
+    // string is not a usable request; only an object may name a sound.
+    if (!isObject(parsed.value)) {
+      res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, problem: 'invalid-body' }))
+      return
     }
+    const sound: unknown = parsed.value.sound
     const chosen = hostSoundOf(sound)
     if (chosen.wav !== undefined) {
       playHostSound(chosen)
@@ -1274,8 +1377,14 @@ function handleReport(req: IncomingMessage, res: ServerResponse): void {
     return
   }
   let body = ''
+  // Same `StringDecoder` requirement as `handleHostToast`: a multi-byte UTF-8
+  // character split across chunks must be decoded as one unit, and the size
+  // budget must hold even when one chunk is larger than what remains.
+  req.setEncoding('utf8')
   req.on('data', chunk => {
-    if (body.length < 2048) body += String(chunk)
+    if (body.length >= 2048) return
+    body += String(chunk)
+    if (body.length > 2048) body = body.slice(0, 2048)
   })
   req.on('end', () => {
     const stamp = new Date().toISOString().slice(11, 19)

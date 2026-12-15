@@ -58,6 +58,30 @@ describe('notification decision', () => {
     expect(decideNotification(input({ trigger: { kind: 'turn', reason: 'max-tokens' } }))).not.toBeNull()
   })
 
+  it('treats a subagent session per the chosen gear', () => {
+    // quiet (default): the finished turn is silent, waits still decide.
+    expect(decideNotification(input({ sessionOrigin: 'subagent' }))).toBeNull()
+    for (const pending of ['approval', 'question', 'plan-review'] as const) {
+      expect(decideNotification(input({
+        sessionOrigin: 'subagent',
+        trigger: { kind: 'pending', pending },
+      }))).not.toBeNull()
+    }
+    // all: the turn notifies like an ordinary session.
+    expect(decideNotification(input({
+      sessionOrigin: 'subagent',
+      settings: settings({ subagentMode: 'all' }),
+    }))).not.toBeNull()
+    // silent: even a wait is dropped.
+    expect(decideNotification(input({
+      sessionOrigin: 'subagent',
+      settings: settings({ subagentMode: 'silent' }),
+      trigger: { kind: 'pending', pending: 'approval' },
+    }))).toBeNull()
+    // An ordinary conversation is never affected by the gear.
+    expect(decideNotification(input({ settings: settings({ subagentMode: 'silent' }) }))).not.toBeNull()
+  })
+
   it('honours each blocking-interaction switch', () => {
     const approval = input({ trigger: { kind: 'pending', pending: 'approval' } })
     expect(decideNotification(approval)).not.toBeNull()
@@ -66,10 +90,48 @@ describe('notification decision', () => {
     expect(decideNotification(input({ trigger: { kind: 'pending', pending: 'plan-review' } }))).not.toBeNull()
   })
 
-  it('suppresses whenever the window has focus', () => {
-    // 0.2.0-rc.2 exposes no "currently open session", so focus is the whole input.
-    expect(decideNotification(input({ focused: true }))).toBeNull()
-    expect(decideNotification(input({ focused: false }))).not.toBeNull()
+  it('suppresses the viewed session while DSH is in the foreground', () => {
+    // Foreground-gating is conversation-scoped: a focused window silences only the
+    // session you are actually viewing; other sessions still notify.
+    expect(decideNotification(input({ focused: true }))).not.toBeNull()
+    expect(decideNotification(input({ focused: true, activeSessionId: 's1' }))).toBeNull()
+    expect(decideNotification(input({ focused: false, activeSessionId: 's1' }))).not.toBeNull()
+  })
+
+  it('mutes the viewed session only when its always-mute switch is off', () => {
+    // Default (notifyViewedUnfocused on) + background: the viewed session notifies.
+    expect(decideNotification(input({ activeSessionId: 's1' }))).not.toBeNull()
+    expect(decideNotification(input({ activeSessionId: 's1', trigger: { kind: 'pending', pending: 'approval' } }))).not.toBeNull()
+    // Switch off: the viewed session (s1) is muted in every situation, even in the background.
+    expect(decideNotification(input({ activeSessionId: 's1', settings: settings({ notifyViewedUnfocused: false }) }))).toBeNull()
+    expect(decideNotification(input({ activeSessionId: 's1', settings: settings({ notifyViewedUnfocused: false }), trigger: { kind: 'pending', pending: 'approval' } }))).toBeNull()
+    // A different session still notifies.
+    expect(decideNotification(input({ activeSessionId: 's2' }))).not.toBeNull()
+    // No tracked session: nothing is muted by this rule.
+    expect(decideNotification(input({ sessionId: 's1' }))).not.toBeNull()
+    // Focused + viewing this session: the foreground rule silences it.
+    expect(decideNotification(input({ activeSessionId: 's1', focused: true }))).toBeNull()
+  })
+
+  it('lets the foreground rule and the viewed rule each silence the viewed session', () => {
+    // Focus alone, on a session you are not viewing, does not silence it.
+    expect(decideNotification(input({ focused: true }))).not.toBeNull()
+    // Turning the foreground switch off leaves that non-viewed session notifying.
+    expect(decideNotification(input({ focused: true, settings: settings({ notifyForeground: false }) }))).not.toBeNull()
+    // Focus + viewing the same session: the foreground switch silences it.
+    expect(decideNotification(input({ focused: true, activeSessionId: 's1' }))).toBeNull()
+    // Foreground switch off -> focus no longer silences even the viewed session.
+    expect(decideNotification(input({
+      focused: true,
+      activeSessionId: 's1',
+      settings: settings({ notifyForeground: false }),
+    }))).not.toBeNull()
+    // The viewed always-mute switch silences the viewed session regardless of focus.
+    expect(decideNotification(input({
+      focused: false,
+      activeSessionId: 's1',
+      settings: settings({ notifyViewedUnfocused: false }),
+    }))).toBeNull()
   })
 
   it('drops a repeat of the same key inside the dedupe window but not after it', () => {
@@ -143,5 +205,62 @@ describe('notification decision', () => {
       expect(scenarioOfPending(kind as keyof typeof pendings)).toBe(scenario)
     }
     expect(SCENARIO_IDS).toContain('reminder')
+  })
+})
+
+describe('policy combination', () => {
+  it('silences an automatic Mnemon review inside a subagent session too', () => {
+    // Both policies agree on silence: the Mnemon idle-review rule and the
+    // subagent quiet gear both suppress a completed subagent turn.
+    const trigger = { kind: 'turn', reason: 'completed', mnemonIdleReview: true } as const
+    expect(decideNotification(input({ trigger, sessionOrigin: 'subagent' }))).toBeNull()
+  })
+
+  it('lets a subagent quiet-gear approval through while the turn is silent', () => {
+    expect(decideNotification(input({
+      sessionOrigin: 'subagent',
+      trigger: { kind: 'pending', pending: 'approval' },
+    }))).not.toBeNull()
+  })
+
+  it('drops a subagent silent-gear wait entirely', () => {
+    // The silent gear mutes every pending kind; the caller also drops the wait
+    // itself so its reminder can never fire later.
+    expect(decideNotification(input({
+      sessionOrigin: 'subagent',
+      settings: settings({ subagentMode: 'silent' }),
+      trigger: { kind: 'pending', pending: 'approval' },
+    }))).toBeNull()
+    expect(decideNotification(input({
+      sessionOrigin: 'subagent',
+      settings: settings({ subagentMode: 'silent' }),
+      trigger: { kind: 'pending', pending: 'question' },
+    }))).toBeNull()
+  })
+
+  it('mutes a viewed session with notifications disabled even while unfocused', () => {
+    expect(decideNotification(input({
+      activeSessionId: 's1',
+      focused: false,
+      settings: settings({ notifyViewedUnfocused: false }),
+    }))).toBeNull()
+  })
+
+  it('notifies a viewed session with notifications enabled while unfocused', () => {
+    expect(decideNotification(input({ activeSessionId: 's1', focused: false }))).not.toBeNull()
+  })
+
+  it('applies the Mnemon idle-review rule to the desktop notification', () => {
+    const mnemon = { kind: 'turn', reason: 'completed', mnemonIdleReview: true } as const
+    // Silence on: suppressed.
+    expect(decideNotification(input({ trigger: mnemon }))).toBeNull()
+    // Silence off: decide normally.
+    expect(decideNotification(input({ trigger: mnemon, settings: settings({ silenceMnemonIdleReview: false }) }))).not.toBeNull()
+    // A non-Mnemon completed turn is never caught by the rule.
+    const ordinary = { kind: 'turn', reason: 'completed', mnemonIdleReview: false } as const
+    expect(decideNotification(input({ trigger: ordinary }))).not.toBeNull()
+    // A non-completed reason is not affected by the Mnemon rule at all.
+    const errorTurn = { kind: 'turn', reason: 'error', mnemonIdleReview: true } as const
+    expect(decideNotification(input({ trigger: errorTurn }))).not.toBeNull()
   })
 })

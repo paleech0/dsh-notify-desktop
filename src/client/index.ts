@@ -54,7 +54,7 @@ import {
   shortScenarioKey,
   showToast,
 } from './notifier.ts'
-import type { PendingKind, PluginLanguage } from '../types.ts'
+import type { NotifySettings, PendingKind, PluginLanguage } from '../types.ts'
 import { DEFAULT_BODY_TEMPLATE, DEFAULT_TEXT_CHOICE, DEFAULT_TITLE_TEMPLATE } from '../types.ts'
 import {
   SCENARIO_IDS,
@@ -86,6 +86,15 @@ import { adoptStyles } from './styles.ts'
  */
 export const inject = ['sessions', 'slots', 'locale']
 
+/**
+ * The list-row field this half reads beyond the published `SessionListState`:
+ * a delegated child row carries `origin: 'subagent'` (the sidebar hides those
+ * rows by the same field), while an ordinary or forked conversation has none.
+ */
+interface SessionRowOrigin {
+  readonly origin?: 'subagent'
+}
+
 /** The slice of the sessions service this plugin reads. */
 interface SessionsListFace {
   readonly list: {
@@ -96,7 +105,8 @@ interface SessionsListFace {
 
 /** The slice of the workspace service this plugin uses. */
 interface WorkspaceFace {
-  openSession?(sessionId: string): void
+  /** `openSession` takes a session id or a subagent address; we only need the id. */
+  openSession?(target: unknown): void
 }
 
 /** How often unanswered waits are re-checked, in milliseconds. */
@@ -108,6 +118,34 @@ export const QUESTION_POLL_MS = 2_000
 /** The identity of one tracked wait. */
 function waitKey(sessionId: string, requestId: string): string {
   return sessionId + ':' + requestId
+}
+
+/**
+ * Whether a due reminder may be delivered to the desktop notification.
+ *
+ * A reminder is consumed only when a delivery really happens. A wait that is due
+ * while the only channel is muted (the window focused on the viewed session, a
+ * subagent switched to `silent` mid-wait) must stay unconsumed, so if the user
+ * later backgrounds the window or changes the gear, the same reminder fires
+ * then. `once` and `sticky` would otherwise lose the only reminder they are
+ * allowed.
+ * @param settings - the live settings.
+ * @param _sessionId - the wait's session (kept for the call-site signature).
+ * @param subagentSilent - whether the session is a subagent on the `silent` gear.
+ * @param viewedMatch - whether the session is the one being viewed.
+ * @param focused - whether the window has focus.
+ * @returns whether the desktop notification should fire.
+ */
+export function reminderDelivery(
+  settings: NotifySettings,
+  _sessionId: string,
+  subagentSilent: boolean,
+  viewedMatch: boolean,
+  focused: boolean,
+): { desktop: boolean } {
+  const desktopMuted = subagentSilent || (viewedMatch && focused && settings.notifyForeground)
+    || (viewedMatch && !settings.notifyViewedUnfocused)
+  return { desktop: !desktopMuted }
 }
 
 /**
@@ -153,6 +191,64 @@ export function apply(ctx: ClientContext): void {
   const sessions = ctx.get('sessions') as unknown as SessionsListFace
   const workspace = ctx.get('uiWorkspace') as WorkspaceFace | undefined
   const recent = new Map<string, number>()
+  /**
+   * The session the user is currently viewing: the last one they opened in the
+   * sidebar. DSH exposes no "currently open session" signal, so we learn it by
+   * observing `openSession`. Until the first navigation it is undefined, and the
+   * per-session muting rule then simply does nothing.
+   */
+  let activeSessionId: string | undefined = undefined
+  /**
+   * Extract a session id from an `openSession` argument (a bare id, or a
+   * subagent address carrying one) and remember it as the viewed session.
+   * @param target - the argument the workspace service was called with.
+   */
+  const trackViewedSession = (target: unknown): void => {
+    const id = typeof target === 'string'
+      ? target
+      : (target !== null && typeof target === 'object' && typeof (target as { sessionId?: unknown }).sessionId === 'string'
+        ? (target as { sessionId: string }).sessionId
+        : undefined)
+    if (id !== undefined) activeSessionId = id
+  }
+  // Observe every `openSession` navigation by wrapping the method on the same
+  // service instance the UI uses. A sidebar click then records the viewed
+  // session. If the instance cannot be patched, the feature degrades to a no-op
+  // rather than throwing.
+  if (workspace !== undefined && typeof workspace.openSession === 'function') {
+    const originalOpen = (workspace.openSession as (target: unknown) => void).bind(workspace)
+    try {
+      const descriptor = Object.getOwnPropertyDescriptor(workspace, 'openSession')
+      const wrapper = (target: unknown): void => {
+        trackViewedSession(target)
+        originalOpen(target)
+      }
+      Object.defineProperty(workspace, 'openSession', {
+        configurable: true,
+        writable: true,
+        value: wrapper,
+      })
+      // Dispose with the plugin so a re-registered / re-activated copy does not
+      // stack another wrapper over this one. Only restore what we changed when
+      // `openSession` is still this wrapper: another component that later
+      // replaced it owns the property now, and overwriting that would silently
+      // drop its behaviour. When the original property was inherited (no own
+      // descriptor), the wrapper is an own property shadowing the prototype, so
+      // disposal deletes it to let the prototype's method show through again.
+      ctx.effect(() => {
+        return () => {
+          if ((workspace as { openSession?: unknown }).openSession !== wrapper) return
+          if (descriptor === undefined) {
+            delete (workspace as { openSession?: unknown }).openSession
+          } else {
+            Object.defineProperty(workspace, 'openSession', descriptor)
+          }
+        }
+      }, 'dsh-notify-desktop: openSession observer')
+    } catch {
+      report('could not observe openSession; viewed-session muting disabled')
+    }
+  }
   /** Last logged projection shape per session (diagnostics only). */
   const seenShape = new Map<string, string>()
   const observedTurn = new Map<string, number>()
@@ -181,6 +277,12 @@ export function apply(ctx: ClientContext): void {
       { focusWindow: () => focusWindowRequest(), openSession: (id: string) => workspace?.openSession?.(id) },
       sessionId,
     )
+  }
+
+  /** Whether a session is a delegated child (a `subagent` row on the list). */
+  const isSubagentSession = (sessionId: string): boolean => {
+    const rows = sessions.list.getSnapshot().byId as unknown as Record<string, SessionRowOrigin | undefined>
+    return rows[sessionId]?.origin === 'subagent'
   }
 
   /**
@@ -282,6 +384,8 @@ export function apply(ctx: ClientContext): void {
     readonly source: 'projection' | 'host queue'
     /** The toast title label: the workspace name, or '' when unknown. */
     readonly label: string
+    /** The owning session's list origin, when the caller already knows it. */
+    readonly sessionOrigin?: 'subagent'
   }
 
   /**
@@ -297,6 +401,10 @@ export function apply(ctx: ClientContext): void {
     const settings = store.getSnapshot()
     const now = Date.now()
     const focused = isFocused()
+    const sessionOrigin = ask.sessionOrigin ?? (isSubagentSession(ask.sessionId) ? 'subagent' : undefined)
+    // The `silent` gear drops a child's waits entirely: no toast, and no wait
+    // entry either, so its reminder cannot fire later.
+    const silencedChild = sessionOrigin === 'subagent' && settings.subagentMode === 'silent'
     const where = ask.kind + ' ' + ask.requestId + ' (' + ask.source + ')'
     const shared = askKey(ask.summary)
     if (ask.kind !== 'approval' && recentlyKeyed(recent, shared, now, ASK_TWIN_MS)) {
@@ -307,22 +415,30 @@ export function apply(ctx: ClientContext): void {
       settings,
       trigger: { kind: 'pending', pending: ask.kind },
       sessionId: ask.sessionId,
+      ...(sessionOrigin === undefined ? {} : { sessionOrigin }),
+      ...(activeSessionId === undefined ? {} : { activeSessionId }),
       focused,
       dedupeKey: ask.sessionId + ':request:' + ask.requestId,
       now,
       recent,
     })
-    waits.set(waitKey(ask.sessionId, ask.requestId), {
-      key: waitKey(ask.sessionId, ask.requestId),
-      sessionId: ask.sessionId,
-      requestId: ask.requestId,
-      kind: ask.kind,
-      summary: ask.summary,
-      firstSeenAt: ask.firstSeenAt,
-      reminded: false,
-      lastRemindedAt: 0,
-    })
-    const delivery = decision === null ? 'suppressed' : isSoundOnly(settings) ? 'sound-only' : 'toast'
+    if (!silencedChild) {
+      waits.set(waitKey(ask.sessionId, ask.requestId), {
+        key: waitKey(ask.sessionId, ask.requestId),
+        sessionId: ask.sessionId,
+        requestId: ask.requestId,
+        kind: ask.kind,
+        summary: ask.summary,
+        firstSeenAt: ask.firstSeenAt,
+        reminded: false,
+        lastRemindedAt: 0,
+      })
+    }
+    const mutedViewed = decision === null && !settings.notifyViewedUnfocused
+      && activeSessionId !== undefined && ask.sessionId === activeSessionId
+    const delivery = decision === null
+      ? (silencedChild ? 'suppressed (subagent silent)' : mutedViewed ? 'suppressed (viewed session)' : 'suppressed')
+      : isSoundOnly(settings) ? 'sound-only' : 'toast'
     report('pending ' + where + ' focused=' + String(focused) + ' -> ' + delivery)
     if (decision === null) return
     const scenario = scenarioOfPending(ask.kind)
@@ -413,11 +529,16 @@ export function apply(ctx: ClientContext): void {
     const settings = store.getSnapshot()
     const now = Date.now()
     const focused = isFocused()
-    // 0.2.0-rc.2's SessionListState carries no "currently open session" signal,
-    // so the focused window is the whole suppression input here.
+    // Two suppression inputs for the viewed session: whether its window is
+    // focused right now, and whether the user is viewing it (tracked via
+    // `openSession`, because DSH exposes no "currently open session" signal of its
+    // own). A session that is NOT the one being viewed still notifies even while
+    // the window is focused — it is not on screen. The foreground test only bites
+    // when this session is the viewed one; the foreground toggle opts out.
     for (const id of state.ids) {
       const summary = state.byId[id]
       if (summary === undefined) continue
+      const sessionOrigin = (summary as unknown as SessionRowOrigin).origin
       const projection = summary.projectionValues?.[NOTIFY_PROJECTION_KEY]
       // The projection unit reuses its view reference while nothing it folds
       // changed, so a stable reference cannot yield a new notification input:
@@ -454,18 +575,33 @@ export function apply(ctx: ClientContext): void {
       if (advanced.fresh && projection !== undefined && turnIsFresh) {
         const reason = asReason(projection.reason)
         const dedupeKey = id + ':turn:' + String(projection.turn)
+        // One trigger carries the Mnemon idle-review rule and every other
+        // turn-level rule into the decision.
+        const trigger = {
+          kind: 'turn' as const,
+          reason: reason as NonNullable<typeof reason>,
+          mnemonIdleReview: projection.mnemonIdleReview === true,
+        }
         const decision = reason === undefined
           ? null
           : decideNotification({
             settings,
-            trigger: { kind: 'turn', reason, mnemonIdleReview: projection.mnemonIdleReview === true },
+            trigger,
             sessionId: id,
+            ...(sessionOrigin === undefined ? {} : { sessionOrigin }),
+            ...(activeSessionId === undefined ? {} : { activeSessionId }),
             focused,
             dedupeKey,
             now,
             recent,
           })
-        const delivery = decision === null ? 'suppressed' : isSoundOnly(settings) ? 'sound-only' : 'toast'
+        const isViewedSession = activeSessionId !== undefined && id === activeSessionId
+        const mutedSubagent = decision === null && sessionOrigin === 'subagent'
+        const mutedViewed = decision === null && isViewedSession
+          && (!settings.notifyViewedUnfocused || (focused && settings.notifyForeground))
+        const delivery = decision === null
+          ? (mutedSubagent ? 'suppressed (subagent ' + settings.subagentMode + ')' : mutedViewed ? 'suppressed (viewed session)' : 'suppressed')
+          : isSoundOnly(settings) ? 'sound-only' : 'toast'
         report('turn ' + String(projection.turn) + ' reason=' + String(reason)
           + ' focused=' + String(focused) + ' -> ' + delivery)
         if (decision !== null && reason !== undefined) {
@@ -536,6 +672,7 @@ export function apply(ctx: ClientContext): void {
           firstSeenAt: now,
           source: 'projection',
           label: toastNameOf(summary),
+          ...(sessionOrigin === undefined ? {} : { sessionOrigin }),
         })
       }
       // A departure is the only way the observed set can outgrow the projection,
@@ -637,7 +774,13 @@ export function apply(ctx: ClientContext): void {
           notifyAsk({
             sessionId,
             requestId: key,
-            kind: item.kind === 'plan-review' ? 'plan-review' : 'question',
+            // Preserve the host's classification: `approval` and `plan-review`
+            // are their own `PendingKind`s and select their own preference /
+            // scenario / template / sound. Downgrading `approval` to `question`
+            // here made an approval follow the ordinary-question rule — wrong
+            // scenario, wrong template, and silently suppressed when
+            // `notifyQuestion` was off but `notifyApproval` was on.
+            kind: item.kind === 'approval' || item.kind === 'plan-review' ? item.kind : 'question',
             summary: typeof item.summary === 'string' ? item.summary : '',
             firstSeenAt: typeof item.at === 'number' ? item.at : Date.now(),
             source: 'host queue',
@@ -657,8 +800,20 @@ export function apply(ctx: ClientContext): void {
       const wait = waits.get(due.key)
       if (wait === undefined) continue
       if (wait.reminded && settings.reminderMode !== 'repeat') continue
+      // A child switched to `silent` after its wait was tracked is muted; a
+      // foreground-gated or always-muted viewed session keeps its reminder
+      // unconsumed until it can actually be delivered.
+      const subagentSilent = settings.subagentMode === 'silent' && isSubagentSession(due.sessionId)
+      const viewedMatch = activeSessionId !== undefined && due.sessionId === activeSessionId
+      const { desktop: desktopFires } = reminderDelivery(
+        settings,
+        due.sessionId,
+        subagentSilent,
+        viewedMatch,
+        focused,
+      )
+      if (!desktopFires) continue
       waits.set(due.key, { ...wait, reminded: true, lastRemindedAt: now })
-      if (focused) continue
       const parts = {
         workspace: sessionLabel(due.sessionId),
         status: t(shortScenarioKey('reminder')),

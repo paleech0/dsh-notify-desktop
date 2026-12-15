@@ -4,6 +4,25 @@ All notable changes to this plugin are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Three gears for background subagent notifications.** DSH lists every delegated `subagent` session as its own session, so one delegation that spawns N children used to raise N completion toasts. Card 2 now carries a three-way choice (`subagentMode`):
+  - `quiet` (**default**) — a subagent's finished turn is silent, so one delegation never storms; its approvals, questions and the reminder still notify.
+  - `silent` — nothing at all from a subagent session, including its approvals, questions and reminder.
+  - `all` — every subagent session notifies like an ordinary conversation (the pre-0.2.2 behaviour).
+
+  The gate lives in the pure decision function (`subagentMuted`) and only matches rows whose `origin` is `'subagent'`, so an ordinary conversation and a user's own fork are untouched.
+
+- **Viewed-session notification policy.** A session you are viewing is muted while DSH is in the foreground, and can be muted in the background too, using the new `notifyForeground` / `notifyViewedUnfocused` switches (both default on). Other sessions still notify while the window is focused.
+
+### Fixed
+
+- **Approval and plan-review asks keep their own notification kind.** The host poll consumer no longer downgrades an approval to an ordinary question.
+- **UTF-8 bodies split across HTTP chunks.** Host toast, report and JSON routes now decode with `setEncoding('utf8')` so a multi-byte character split across chunks is not mangled.
+- **Malformed request bodies are rejected cleanly.** Sound import/delete/rename, text templates, sound and host-toast routes accept only object-shaped bodies and answer once; JSON templates tolerate a leading UTF-8 BOM.
+- **Test notification button debounces rapid clicks** and shows a sending state while it is in progress.
 ## [0.3.0] - 2026-12-13
 
 ### Changed

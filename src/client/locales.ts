@@ -18,6 +18,7 @@ export const zh = {
   'settings.enabled': '启用通知',
   'settings.enabledDesc': '总开关；关闭后不再弹任何通知，也不响音效。关闭时通知形式、各情况的音效与文本选择、预览和下面的通知情况都会变灰（已选内容保留），只有自定义音效和自定义文本仍可编辑。',
   'settings.test.button': '发送测试通知',
+  'settings.test.sending': '发送中…',
   'settings.test.desc': '固定使用默认音效（Windows 通知）并弹窗，不受通知形式和下面任何设置影响；用于检测配置是否正常。',
   'settings.mode.label': '通知形式',
   'settings.mode.desc': '总开关开启时生效：决定真实通知怎么发。已选内容在关闭总开关后保留。',
@@ -149,8 +150,22 @@ export const zh = {
   'settings.situations.desc': '勾选后，只有这些情况会提醒你；没勾的既不弹窗也不出声。勾选会让下面的「通知自定义」出现对应的设置行。',
   'settings.situations.turnTitle': '会话结束',
   'settings.situations.turnDesc': 'DSH 跑完一轮，或者没能跑完。',
+  'settings.situations.subagentTitle': '子代理会话',
+  'settings.situations.subagentDesc': '派出的子代理（subagent）是主对话一轮里的步骤。选一档决定它们怎么提醒：',
+  'settings.situations.subagentSilent': '完全不提醒',
+  'settings.situations.subagentSilentDesc': '子代理结束、等待审批/回答都不提醒——最安静，但可能错过它真的停下来等你。',
+  'settings.situations.subagentQuiet': '结束时静音，等你时提醒（默认）',
+  'settings.situations.subagentQuietDesc': '子代理跑完不弹窗，一次派活不会连环响；它真的等你审批/回答时照常提醒，超时也催办。',
+  'settings.situations.subagentAll': '和主会话一样提醒',
+  'settings.situations.subagentAllDesc': '每个子代理结束都弹窗——旧行为，一次派多个子代理时可能连环响。',
   'settings.situations.pendingTitle': '等待你确认',
   'settings.situations.pendingDesc': 'DSH 停下来等你审批、回答或评审计划。',
+  'settings.situations.viewedTitle': '正在查看的会话',
+  'settings.situations.viewedDesc': '关于你当前点开、正在查看的那个会话如何提醒。DSH 靠你点开某条会话记住「正在看哪个」；启动时自动恢复的那条暂时不算。下面两个开关分别管「你看得见它时要不要再提醒」和「你切走后要不要提醒」。',
+  'settings.situations.viewedLabel': '不在前台时仍通知当前会话',
+  'settings.situations.viewedLabelDesc': '默认开启。关闭后，正在查看的会话一律静音，无论前后台。',
+  'settings.situations.foregroundLabel': 'DSH 位于前台时不发送通知',
+  'settings.situations.foregroundLabelDesc': '默认开启。开启时，当你要提醒的正是当前正在查看的那个会话、且 DSH 在前台（你正看着它），就不弹桌面通知——你本就看得见；其它会话照常提醒。此时下方「正在查看的会话」开关会显示为已选中并变灰（仅视觉联动，不改动它保存的值）。关闭后，前台不再抑制通知（是否打扰由系统「专注助手 / 勿扰」决定）。',
 
   // Built-in sound labels.
   'settings.sound.systemDefault': '系统提示音（叮）',
@@ -192,6 +207,7 @@ export const zh = {
   'notify.testBody': '看到这条通知，说明弹窗与默认提示音（Windows 通知）均正常。',
   'notify.previewWorkspace': '示例工作区',
   'notify.previewSampleBody': '这是示例内容；真实通知会显示这一轮的回复摘要。',
+
 } as const
 
 /** The dictionary key set. */
@@ -211,6 +227,7 @@ export const en = {
   'settings.enabled': 'Enable notifications',
   'settings.enabledDesc': 'Master switch; turning it off stops every toast and sound. Every delivery control greys out (the chosen values stay): the mode, each situation\'s sound and text, the previews and the situations below. Only the custom sounds and the custom texts remain editable.',
   'settings.test.button': 'Send a test notification',
+  'settings.test.sending': 'Sending…',
   'settings.test.desc': 'Always the default Windows notification sound plus a toast, unaffected by the delivery mode and every setting below; use it to check that the configuration works.',
   'settings.mode.label': 'Delivery mode',
   'settings.mode.desc': 'Applies while the master switch is on: how a real notification is delivered. The choice survives the switch being off.',
@@ -336,8 +353,22 @@ export const en = {
   'settings.situations.desc': 'Only the ticked situations notify you; the rest neither toast nor sound. Ticking one adds its row to the "Notification setup" card below.',
   'settings.situations.turnTitle': 'A session ends',
   'settings.situations.turnDesc': 'DSH finished the turn, or could not.',
+  'settings.situations.subagentTitle': 'Subagent sessions',
+  'settings.situations.subagentDesc': 'A delegated subagent session is a step inside the parent turn. Pick how it notifies:',
+  'settings.situations.subagentSilent': 'Never notify',
+  'settings.situations.subagentSilentDesc': 'No toast for a subagent finishing, and none for its approvals or questions either — the quietest gear, at the risk of missing a child that really stops for you.',
+  'settings.situations.subagentQuiet': 'Silent on finish, notify while waiting (default)',
+  'settings.situations.subagentQuietDesc': 'A subagent finishing raises nothing, so one delegation never storms. Its approvals and questions still notify, and a long wait is still nudged.',
+  'settings.situations.subagentAll': 'Notify like the main session',
+  'settings.situations.subagentAllDesc': 'Every subagent finish raises a toast — the old behaviour, which can storm when you delegate several children.',
   'settings.situations.pendingTitle': 'Waiting on you',
   'settings.situations.pendingDesc': 'DSH stopped for an approval, an answer or a plan review.',
+  'settings.situations.viewedTitle': 'The session you are viewing',
+  'settings.situations.viewedDesc': "How the conversation you have open and are viewing should notify. The plugin learns which session that is when you open one; the session restored at launch is not tracked. The two switches below separately cover 'whether to notify while you can see it' and 'whether to notify after you switch away'.",
+  'settings.situations.viewedLabel': 'Notify the current session when not focused',
+  'settings.situations.viewedLabelDesc': 'On by default. Turn off to always mute the session you are viewing, in any window state.',
+  'settings.situations.foregroundLabel': 'Do not notify while DSH is in the foreground',
+  'settings.situations.foregroundLabelDesc': 'On by default. While on, when the thing being notified is the very session you are viewing and DSH is in the foreground (you are looking at it), it does not toast — you can already see it; other sessions still notify. The "session you are viewing" switch below then shows as checked and greyed (looks only — its stored value is untouched). Turn off to stop suppressing in the foreground (whether that disturbs you is up to Focus Assist / Do Not Disturb).',
 
   'settings.sound.systemDefault': 'System chime',
   'settings.sound.systemIm': 'System message',
@@ -377,6 +408,7 @@ export const en = {
   'notify.testBody': 'If you can see this, the toast and the default notification sound both work.',
   'notify.previewWorkspace': 'Example workspace',
   'notify.previewSampleBody': 'This is sample text; a real notification shows the turn\'s reply summary.',
+
 } satisfies Record<NotifyKey, string>
 
 /** The locale namespace registered under ctx.locale. */

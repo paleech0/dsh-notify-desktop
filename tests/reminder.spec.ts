@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, type NotifySettings } from '../src/types.ts'
 import { dueReminders, nextReminderAt, remindAfterMs, type PendingWait } from '../src/client/reminder.ts'
+import { reminderDelivery } from '../src/client/index.ts'
 
 /** Settings with overrides. */
 function settings(patch: Partial<NotifySettings> = {}): NotifySettings {
@@ -84,5 +85,32 @@ describe('waiting-confirmation reminders', () => {
 
   it('is no longer reminded once the wait is gone from the tracked set', () => {
     expect(dueReminders([], settings(), 10_000_000)).toEqual([])
+  })
+})
+
+describe('reminder delivery consumption', () => {
+  it('keeps a due reminder unconsumed while the desktop channel is muted', () => {
+    const none = reminderDelivery(settings(), 's1', false, true, true)
+    expect(none.desktop).toBe(false)
+  })
+
+  it('delivers once the window is backgrounded', () => {
+    const result = reminderDelivery(settings(), 's1', false, true, false)
+    expect(result.desktop).toBe(true)
+  })
+
+  it('mutes a silent subagent regardless of focus', () => {
+    const silent = reminderDelivery(settings(), 's1', true, false, false)
+    expect(silent.desktop).toBe(false)
+  })
+
+  it('delivers for a non-silent subagent wait', () => {
+    const result = reminderDelivery(settings(), 's1', false, false, false)
+    expect(result.desktop).toBe(true)
+  })
+
+  it('mutes a viewed session whose always-mute switch is off even without focus', () => {
+    const result = reminderDelivery(settings({ notifyViewedUnfocused: false }), 's1', false, true, false)
+    expect(result.desktop).toBe(false)
   })
 })

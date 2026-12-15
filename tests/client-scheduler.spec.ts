@@ -23,6 +23,10 @@ function snapshotOf(ids: readonly string[]): {
 interface Harness {
   publish(): void
   getSnapshotCalls(): number
+  openSession(target: unknown): void
+  workspaceOpenSession(): unknown
+  workspaceObject(): { openSession: unknown }
+  originalOpenSession(): unknown
   dispose(): void
 }
 
@@ -36,6 +40,8 @@ function mount(): Harness {
   let getSnapshotCalls = 0
   const listeners: Array<() => void> = []
   const disposers: Array<() => void> = []
+  const originalOpen = vi.fn((target: unknown): void => { void target })
+  const workspace = { openSession: originalOpen }
   const sessions = {
     list: {
       getSnapshot(): unknown {
@@ -58,7 +64,7 @@ function mount(): Harness {
       return () => {}
     },
     get(name: string): unknown {
-      return name === 'sessions' ? sessions : undefined
+      return name === 'sessions' ? sessions : name === 'uiWorkspace' ? workspace : undefined
     },
     locale: {
       register: () => () => {},
@@ -81,6 +87,12 @@ function mount(): Harness {
       for (const listener of listeners) listener()
     },
     getSnapshotCalls: () => getSnapshotCalls,
+    openSession(target: unknown): void {
+      ;(workspace.openSession as (target: unknown) => void)(target)
+    },
+    workspaceOpenSession: () => workspace.openSession,
+    workspaceObject: () => workspace as unknown as { openSession: unknown },
+    originalOpenSession: () => originalOpen,
     dispose(): void {
       for (const dispose of disposers) dispose()
     },
@@ -114,5 +126,43 @@ describe('session-list scanning', () => {
     harness.publish()
     expect(harness.getSnapshotCalls()).toBe(before + 2)
     harness.dispose()
+  })
+})
+
+describe('openSession wrapper lifecycle', () => {
+  it('wraps openSession once and forwards every navigation to the original', () => {
+    const harness = mount()
+    const original = harness.originalOpenSession() as ReturnType<typeof vi.fn>
+    const wrapped = harness.workspaceOpenSession() as (target: unknown) => void
+    expect(wrapped).not.toBe(original)
+    harness.openSession('s-a')
+    harness.openSession({ sessionId: 's-b' })
+    harness.openSession('s-c')
+    expect(original).toHaveBeenCalledTimes(3)
+    harness.dispose()
+  })
+
+  it('restores the original openSession on dispose (no wrapper stacking)', () => {
+    const harness = mount()
+    const original = harness.originalOpenSession() as ReturnType<typeof vi.fn>
+    const before = harness.workspaceOpenSession() as (target: unknown) => void
+    harness.dispose()
+    const after = harness.workspaceOpenSession()
+    // The wrapper is gone; the service carries the original again.
+    expect(after).not.toBe(before)
+    expect(after).toBe(original)
+  })
+
+  it('does not overwrite a later wrapper installed by another component', () => {
+    const harness = mount()
+    const original = harness.originalOpenSession() as ReturnType<typeof vi.fn>
+    const obj = harness.workspaceObject()
+    // Another component wraps the property after this plugin.
+    const thirdParty = vi.fn((target: unknown): void => { void target })
+    Object.defineProperty(obj, 'openSession', { configurable: true, writable: true, value: thirdParty })
+    // Disposal must not restore the original over the third party's wrapper.
+    harness.dispose()
+    expect(obj.openSession).toBe(thirdParty)
+    expect(obj.openSession).not.toBe(original)
   })
 })

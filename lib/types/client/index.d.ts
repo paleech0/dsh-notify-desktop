@@ -14,6 +14,7 @@
  * the settings slot, and the locale registry are all ordinary plugin seams.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis';
+import type { NotifySettings } from '../types.ts';
 /**
  * Required client services: the session list, the slot registry, the locale
  * registry, and the remote channel that forwards questions.
@@ -23,6 +24,25 @@ export declare const inject: string[];
 export declare const REMINDER_TICK_MS = 30000;
 /** How often the client polls the host's question queue, in milliseconds. */
 export declare const QUESTION_POLL_MS = 2000;
+/**
+ * Whether a due reminder may be delivered to the desktop notification.
+ *
+ * A reminder is consumed only when a delivery really happens. A wait that is due
+ * while the only channel is muted (the window focused on the viewed session, a
+ * subagent switched to `silent` mid-wait) must stay unconsumed, so if the user
+ * later backgrounds the window or changes the gear, the same reminder fires
+ * then. `once` and `sticky` would otherwise lose the only reminder they are
+ * allowed.
+ * @param settings - the live settings.
+ * @param _sessionId - the wait's session (kept for the call-site signature).
+ * @param subagentSilent - whether the session is a subagent on the `silent` gear.
+ * @param viewedMatch - whether the session is the one being viewed.
+ * @param focused - whether the window has focus.
+ * @returns whether the desktop notification should fire.
+ */
+export declare function reminderDelivery(settings: NotifySettings, _sessionId: string, subagentSilent: boolean, viewedMatch: boolean, focused: boolean): {
+    desktop: boolean;
+};
 /**
  * Compose the notification surface.
  * @param ctx - client root context.
