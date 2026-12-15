@@ -43,6 +43,10 @@ export interface SessionChoice {
     readonly title: string;
     /** True for a delegated child (origin === 'subagent'). */
     readonly isSubagent: boolean;
+    /** Top-level ancestor that this row belongs under (self for a root/orphan). */
+    readonly rootId: string;
+    /** Number of subagent ancestors (0 for a top-level session or an orphan). */
+    readonly depth: number;
     /** Direct parent's id and label, when present. */
     readonly parentId?: string;
     readonly parentTitle?: string;

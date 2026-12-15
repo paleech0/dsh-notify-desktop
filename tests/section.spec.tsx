@@ -733,6 +733,8 @@ describe('temporary exemptions UI', () => {
     expect(container.textContent).toContain(zh['settings.exemptions.ungrouped'])
     expect(container.textContent).toContain(zh['settings.exemptions.workspaces'])
     expect(container.textContent).toContain('项目甲')
+    expect(container.textContent).toContain(zh['settings.exemptions.workspaceCount'].replace('{count}', '1'))
+    expect(container.textContent).toContain(zh['settings.exemptions.ungroupedCount'].replace('{count}', '1'))
     expect(container.textContent).not.toContain(zh['settings.exemptions.subagentOf'].split('{')[0]!.trim())
     // Enter a workspace, then pick its subagent.
     const ws = [...container.querySelectorAll('.dsh_notify_exemptOption')]
@@ -741,6 +743,14 @@ describe('temporary exemptions UI', () => {
       ws?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(container.textContent).toContain('会话甲')
+    const wsRows = [...container.querySelectorAll('.dsh_notify_exemptOption')].map(node => node.textContent ?? '')
+    const mainIndex = wsRows.findIndex(text => text.includes('会话甲'))
+    const childIndex = wsRows.findIndex(text => text.includes('子代理乙'))
+    expect(mainIndex).toBeGreaterThanOrEqual(0)
+    expect(childIndex).toBeGreaterThan(mainIndex)
+    expect(wsRows[mainIndex]).not.toContain(zh['settings.exemptions.subagentBadge'])
+    expect(wsRows[childIndex]).toContain(zh['settings.exemptions.subagentBadge'])
+    expect(container.querySelector('.dsh_notify_exemptOptionSub')).not.toBeNull()
     const child = [...container.querySelectorAll('.dsh_notify_exemptOption')]
       .find(node => (node.textContent ?? '').includes('子代理乙')) as HTMLButtonElement
     await act(async () => {

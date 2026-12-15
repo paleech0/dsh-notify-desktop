@@ -3,7 +3,8 @@
  * card 1. It lists active exemptions (with remaining turns) and opens a
  * searchable floating picker grouped as Ungrouped / by workspace. The picker
  * lets the user choose the number of turns first, then click a session to add
- * (or refresh) its exemption.
+ * (or refresh) its exemption. Inside a workspace, main sessions are listed as
+ * top-level rows and their subagents follow indented, grouped under the root.
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'
@@ -39,6 +40,33 @@ export interface ExemptionManagerProps {
 }
 
 /**
+ * Order one flat list as a small tree: roots keep their order, each root is
+ * followed by the subagent rows that descend from it (depth, then recency).
+ * @param list - choices in the current view.
+ * @returns the display order.
+ */
+function orderedForView(list: readonly SessionChoice[]): SessionChoice[] {
+  const ids = new Set(list.map(choice => choice.id))
+  const roots = list.filter(choice => choice.id === choice.rootId || !ids.has(choice.rootId))
+  const rootIds = new Set(roots.map(choice => choice.id))
+  const children = new Map<string, SessionChoice[]>()
+  for (const choice of list) {
+    if (rootIds.has(choice.id)) continue
+    const bucket = children.get(choice.rootId) ?? []
+    bucket.push(choice)
+    children.set(choice.rootId, bucket)
+  }
+  const out: SessionChoice[] = []
+  for (const root of roots) {
+    out.push(root)
+    const kids = (children.get(root.id) ?? []).slice().sort((a, b) =>
+      a.depth - b.depth || b.updatedAt - a.updatedAt || a.title.localeCompare(b.title))
+    out.push(...kids)
+  }
+  return out
+}
+
+/**
  * Render active exemptions and the add-session picker.
  * @param props - settings, setter, translator and live picker model.
  * @returns the block.
@@ -56,20 +84,21 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
   const root = useRef<HTMLDivElement | null>(null)
   const searchRef = useRef<HTMLInputElement | null>(null)
 
-  const close = (): void => {
-    setOpen(false)
+  const resetPanel = (): void => {
     setQuery('')
     setView('root')
     setLimit(PAGE_SIZE)
     setRounds(String(DEFAULT_EXEMPTION_ROUNDS))
   }
+  const close = (): void => {
+    setOpen(false)
+    resetPanel()
+  }
 
   useEffect(() => {
     if (disabled && open) {
       setOpen(false)
-      setQuery('')
-      setView('root')
-      setLimit(PAGE_SIZE)
+      resetPanel()
     }
   }, [disabled, open])
 
@@ -80,17 +109,13 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
       const node = root.current
       if (node !== null && event.target instanceof Node && !node.contains(event.target)) {
         setOpen(false)
-        setQuery('')
-        setView('root')
-        setLimit(PAGE_SIZE)
+        resetPanel()
       }
     }
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
         setOpen(false)
-        setQuery('')
-        setView('root')
-        setLimit(PAGE_SIZE)
+        resetPanel()
       }
     }
     document.addEventListener('mousedown', onPointerDown)
@@ -106,9 +131,10 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
   const results = searching ? filterSessionChoices(data, query) : []
   const workspaceId = view.startsWith('ws:') ? view.slice(3) : ''
   const viewWorkspace = workspaceId === '' ? undefined : data.workspaces.find(group => group.workspaceId === workspaceId)
-  const viewSessions: readonly SessionChoice[] = view === 'ungrouped'
+  const rawViewSessions: readonly SessionChoice[] = view === 'ungrouped'
     ? data.ungrouped
     : view === 'root' ? [] : (viewWorkspace?.sessions ?? [])
+  const viewSessions = useMemo(() => orderedForView(rawViewSessions), [rawViewSessions])
   const viewTitle = view === 'ungrouped' ? t('settings.exemptions.ungrouped') : (viewWorkspace?.title ?? '')
 
   const startView = (next: string): void => {
@@ -150,23 +176,36 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
       {t('settings.exemptions.showMore', { count: String(total - limit) })}
     </button>
   )
-  const option = (choice: SessionChoice): ReactElement => {
+  const option = (choice: SessionChoice, context: boolean): ReactElement => {
     const existing = props.settings.exemptions.find(entry => entry.sessionId === choice.id)
+    const depthClass = choice.isSubagent && choice.depth > 0
+      ? (choice.depth > 1 ? ' dsh_notify_exemptOptionSub dsh_notify_exemptOptionSubDeep' : ' dsh_notify_exemptOptionSub')
+      : ''
+    const contextLabel = context ? metaOf(choice) : undefined
     return (
       <li key={choice.id}>
         <button
           type="button"
-          className="dsh_notify_pickerOption dsh_notify_exemptOption"
+          className={'dsh_notify_pickerOption dsh_notify_exemptOption' + (choice.isSubagent ? ' dsh_notify_exemptOptionAgent' : ' dsh_notify_exemptOptionMain') + depthClass}
           disabled={disabled}
           onClick={() => {
             choose(choice)
           }}
         >
-          <span className="dsh_notify_exemptOptionTitle">{choice.title}</span>
-          <span className="dsh_notify_exemptTag">{metaOf(choice)}</span>
-          {existing === undefined ? null : (
-            <span className="dsh_notify_exemptTag">{t('settings.exemptions.already', { rounds: String(existing.roundsLeft) })}</span>
-          )}
+          <span className="dsh_notify_exemptOptionBody">
+            <span className="dsh_notify_exemptOptionTitleRow">
+              {choice.isSubagent && choice.depth > 0 ? <span className="dsh_notify_exemptBranch" aria-hidden="true">↳</span> : null}
+              <span className="dsh_notify_exemptOptionTitle">{choice.title}</span>
+              {choice.isSubagent ? <span className="dsh_notify_exemptBadge">{t('settings.exemptions.subagentBadge')}</span> : null}
+              {existing === undefined ? null : (
+                <span className="dsh_notify_exemptBadge dsh_notify_exemptBadgeActive">{t('settings.exemptions.already', { rounds: String(existing.roundsLeft) })}</span>
+              )}
+            </span>
+            {choice.isSubagent && contextLabel === undefined && choice.parentTitle !== undefined ? (
+              <span className="dsh_notify_exemptParent">{t('settings.exemptions.fromParent', { parent: choice.parentTitle })}</span>
+            ) : null}
+          </span>
+          {contextLabel === undefined ? null : <span className="dsh_notify_exemptTag">{contextLabel}</span>}
         </button>
       </li>
     )
@@ -184,7 +223,10 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
             const choice = byId.get(exemption.sessionId)
             return (
               <div className="dsh_notify_exemptRow" key={exemption.sessionId}>
-                <span className="dsh_notify_exemptTitle">{choice?.title ?? t('settings.exemptions.unknown')}</span>
+                <span className="dsh_notify_exemptRowMain">
+                  <span className="dsh_notify_exemptTitle">{choice?.title ?? t('settings.exemptions.unknown')}</span>
+                  {choice?.isSubagent === true ? <span className="dsh_notify_exemptBadge">{t('settings.exemptions.subagentBadge')}</span> : null}
+                </span>
                 {choice === undefined ? null : (
                   <span className="dsh_notify_exemptTag">{metaOf(choice)}</span>
                 )}
@@ -215,10 +257,7 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
           onClick={() => {
             if (open) close()
             else {
-              setQuery('')
-              setView('root')
-              setLimit(PAGE_SIZE)
-              setRounds(String(DEFAULT_EXEMPTION_ROUNDS))
+              resetPanel()
               setOpen(true)
             }
           }}
@@ -227,6 +266,19 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
         </button>
         {!open ? null : (
           <div className="dsh_notify_pickerPanel dsh_notify_exemptPicker" role="dialog" aria-label={t('settings.exemptions.pickerTitle')}>
+            <div className="dsh_notify_exemptPanelHead">
+              <span className="dsh_notify_exemptPanelTitle">{t('settings.exemptions.pickerTitle')}</span>
+              <button
+                type="button"
+                className="dsh_notify_exemptClose"
+                aria-label={t('settings.exemptions.close')}
+                disabled={disabled}
+                onClick={() => { close() }}
+              >
+                ×
+              </button>
+            </div>
+            <div className="dsh_notify_exemptPickerHint">{t('settings.exemptions.pickerHint')}</div>
             <input
               ref={searchRef}
               className="dsh_notify_exemptSearch"
@@ -261,23 +313,27 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
             {searching ? (
               <>
                 {results.length === 0 ? <div className="dsh_notify_pickerEmpty">{t('settings.exemptions.searchEmpty')}</div> : (
-                  <ul className="dsh_notify_pickerList">{results.slice(0, limit).map(option)}</ul>
+                  <>
+                    <div className="dsh_notify_exemptResultCount">{t('settings.exemptions.searchCount', { count: String(results.length) })}</div>
+                    <ul className="dsh_notify_pickerList">{results.slice(0, limit).map(choice => option(choice, true))}</ul>
+                  </>
                 )}
                 {more(results.length)}
               </>
             ) : view === 'root' ? (
               <>
                 <div className="dsh_notify_pickerSection">
-                  <button type="button" className="dsh_notify_pickerHeader" disabled={disabled}
+                  <button type="button" className="dsh_notify_pickerHeader dsh_notify_exemptNavRow" disabled={disabled}
                     onClick={() => { startView('ungrouped') }}>
                     <span className="dsh_notify_pickerHeaderLabel">{t('settings.exemptions.ungrouped')}</span>
-                    <span className="dsh_notify_pickerCount">{data.ungrouped.length}</span>
+                    <span className="dsh_notify_pickerCount">{t('settings.exemptions.ungroupedCount', { count: String(data.ungrouped.length) })}</span>
+                    <span className="dsh_notify_exemptChevron" aria-hidden="true">›</span>
                   </button>
                 </div>
                 <div className="dsh_notify_pickerSection">
                   <div className="dsh_notify_pickerHeader dsh_notify_pickerHeaderStatic">
                     <span className="dsh_notify_pickerHeaderLabel">{t('settings.exemptions.workspaces')}</span>
-                    <span className="dsh_notify_pickerCount">{data.workspaces.length}</span>
+                    <span className="dsh_notify_pickerCount">{t('settings.exemptions.workspaceCount', { count: String(data.workspaces.length) })}</span>
                   </div>
                   {data.workspaces.length === 0 ? <div className="dsh_notify_pickerEmpty">{t('settings.exemptions.workspacesEmpty')}</div> : (
                     <ul className="dsh_notify_pickerList">
@@ -285,13 +341,14 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
                         <li key={group.workspaceId}>
                           <button
                             type="button"
-                            className="dsh_notify_pickerOption dsh_notify_exemptOption"
+                            className="dsh_notify_pickerOption dsh_notify_exemptOption dsh_notify_exemptWorkspaceRow"
                             title={group.path}
                             disabled={disabled}
                             onClick={() => { startView('ws:' + group.workspaceId) }}
                           >
                             <span className="dsh_notify_exemptOptionTitle">{group.title}</span>
-                            <span className="dsh_notify_exemptTag">{group.sessions.length}</span>
+                            <span className="dsh_notify_exemptTag">{t('settings.exemptions.sessionCount', { count: String(group.sessions.length) })}</span>
+                            <span className="dsh_notify_exemptChevron" aria-hidden="true">›</span>
                           </button>
                         </li>
                       ))}
@@ -303,13 +360,13 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
             ) : (
               <>
                 <div className="dsh_notify_pickerSection">
-                  <button type="button" className="dsh_notify_pickerHeader" disabled={disabled}
+                  <button type="button" className="dsh_notify_pickerHeader dsh_notify_exemptNavRow" disabled={disabled}
                     onClick={() => { startView('root') }}>
                     <span className="dsh_notify_pickerHeaderLabel">← {viewTitle}</span>
-                    <span className="dsh_notify_pickerCount">{viewSessions.length}</span>
+                    <span className="dsh_notify_pickerCount">{t('settings.exemptions.sessionCount', { count: String(viewSessions.length) })}</span>
                   </button>
                   {viewSessions.length === 0 ? <div className="dsh_notify_pickerEmpty">{t('settings.exemptions.sessionsEmpty')}</div> : (
-                    <ul className="dsh_notify_pickerList">{viewSessions.slice(0, limit).map(option)}</ul>
+                    <ul className="dsh_notify_pickerList">{viewSessions.slice(0, limit).map(choice => option(choice, false))}</ul>
                   )}
                 </div>
                 {more(viewSessions.length)}

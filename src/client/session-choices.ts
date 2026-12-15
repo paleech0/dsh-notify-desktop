@@ -48,6 +48,10 @@ export interface SessionChoice {
   readonly title: string
   /** True for a delegated child (origin === 'subagent'). */
   readonly isSubagent: boolean
+  /** Top-level ancestor that this row belongs under (self for a root/orphan). */
+  readonly rootId: string
+  /** Number of subagent ancestors (0 for a top-level session or an orphan). */
+  readonly depth: number
   /** Direct parent's id and label, when present. */
   readonly parentId?: string
   readonly parentTitle?: string
@@ -140,6 +144,22 @@ export function buildSessionChoices(list: SessionListLike, workspaceSnapshot?: W
     }
     return undefined
   }
+  /** Follow subagent parents to the top-level session for hierarchy display. */
+  const lineageOf = (sessionId: string): { rootId: string; depth: number } => {
+    let current = sessionId
+    let depth = 0
+    const seen = new Set<string>()
+    while (!seen.has(current)) {
+      seen.add(current)
+      const row = rowOf(current)
+      if (row?.origin !== 'subagent') break
+      const parent = str(row.parentId)
+      if (parent === undefined || rowOf(parent) === undefined) break
+      depth += 1
+      current = parent
+    }
+    return { rootId: current, depth }
+  }
   const ungrouped: SessionChoice[] = []
   const byWorkspace = new Map<string, SessionChoice[]>()
   const all: SessionChoice[] = []
@@ -151,10 +171,13 @@ export function buildSessionChoices(list: SessionListLike, workspaceSnapshot?: W
     const parentId = str(row.parentId)
     const parentRow = parentId === undefined ? undefined : rowOf(parentId)
     const ws = workspaceFor(id)
+    const lineage = lineageOf(id)
     const choice: SessionChoice = {
       id,
       title: titleOf(id, row),
       isSubagent: row.origin === 'subagent',
+      rootId: lineage.rootId,
+      depth: lineage.depth,
       running: row.running === true,
       updatedAt: typeof row.updatedAt === 'number' && Number.isFinite(row.updatedAt) ? row.updatedAt : 0,
       ...(parentId === undefined ? {} : { parentId }),

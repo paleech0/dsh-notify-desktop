@@ -45,6 +45,10 @@ describe('session choices for temporary exemptions', () => {
     const child = w1.sessions.find(c => c.id === 'child')
     expect(child).toMatchObject({ isSubagent: true, workspaceId: 'w1', workspaceTitle: '项目甲', parentId: 's1', parentTitle: '旧会话' })
     expect(w1.sessions.find(c => c.id === 'grand')).toMatchObject({ isSubagent: true, workspaceId: 'w1', parentId: 'child', parentTitle: '子代理甲' })
+    expect(w1.sessions.find(c => c.id === 's1')).toMatchObject({ rootId: 's1', depth: 0 })
+    expect(child).toMatchObject({ rootId: 's1', depth: 1 })
+    expect(w1.sessions.find(c => c.id === 'grand')).toMatchObject({ rootId: 's1', depth: 2 })
+    expect(data.ungrouped.find(c => c.id === 'orphan')).toMatchObject({ isSubagent: true, rootId: 'orphan', depth: 0 })
     expect(data.workspaces[1]!.sessions.find(c => c.id === 'side')).toMatchObject({ workspaceId: 'w2', parentId: 's3' })
   })
 
