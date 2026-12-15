@@ -181,7 +181,7 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
     const depthClass = choice.isSubagent && choice.depth > 0
       ? (choice.depth > 1 ? ' dsh_notify_exemptOptionSub dsh_notify_exemptOptionSubDeep' : ' dsh_notify_exemptOptionSub')
       : ''
-    const contextLabel = context ? metaOf(choice) : undefined
+    const contextLabel = context ? (choice.workspaceTitle ?? t('settings.exemptions.ungrouped')) : undefined
     return (
       <li key={choice.id}>
         <button
@@ -205,7 +205,7 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
                 <span className="dsh_notify_exemptBadge dsh_notify_exemptBadgeActive">{t('settings.exemptions.already', { rounds: String(existing.roundsLeft) })}</span>
               )}
             </span>
-            {choice.isSubagent && contextLabel === undefined && choice.parentTitle !== undefined ? (
+            {choice.isSubagent && choice.parentTitle !== undefined ? (
               <span className="dsh_notify_exemptParent">{t('settings.exemptions.fromParent', { parent: choice.parentTitle })}</span>
             ) : null}
           </span>

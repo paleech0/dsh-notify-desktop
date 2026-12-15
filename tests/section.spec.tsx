@@ -699,6 +699,9 @@ describe('temporary exemptions UI', () => {
     const option = [...container.querySelectorAll('.dsh_notify_exemptOption')]
       .find(node => (node.textContent ?? '').includes('子代理乙')) as HTMLButtonElement
     expect(option).toBeDefined()
+    // Search results show the workspace on the right and the parent line below the subagent.
+    expect(option?.textContent).toContain('项目甲')
+    expect(option?.textContent).toContain(zh['settings.exemptions.fromParent'].replace('{parent}', '会话甲'))
     const rounds = container.querySelector('#dsh-notify-exempt-rounds') as HTMLInputElement
     await typeInto(rounds, '5')
     await act(async () => {
