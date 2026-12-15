@@ -647,6 +647,7 @@ export const cssText = `
 .dsh_notify_scopeTitle { font-weight: 600; font-size: 14px; letter-spacing: 0.01em; }
 .dsh_notify_scopeGroup { display: flex; flex-direction: column; gap: 6px; }
 .dsh_notify_scopeSubtitle { font-weight: 600; font-size: 12.5px; opacity: 0.95; }
+.dsh_notify_exemptFormatHint { font-size: 11px; line-height: 1.5; opacity: 0.56; margin-top: -2px; }
 .dsh_notify_exemptEmpty { font-size: 12px; opacity: 0.68; padding: 2px 0; }
 .dsh_notify_exemptList { display: flex; flex-direction: column; gap: 4px; }
 .dsh_notify_exemptRow {

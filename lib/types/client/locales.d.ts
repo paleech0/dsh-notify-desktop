@@ -154,6 +154,7 @@ export declare const zh: {
     readonly 'settings.scope.viewedNeverDesc': "不管你正在看还是在后台，这条会话都不弹通知。";
     readonly 'settings.scope.viewedAlways': "始终照常提醒";
     readonly 'settings.scope.viewedAlwaysDesc': "即使你正看着这条会话，也照常弹通知。";
+    readonly 'settings.exemptions.formatHint': "列表格式：会话名 + 类别（父会话 / 子代理）；子代理下方另标父会话。工作区名见顶部返回栏，搜索结果里写在右侧。";
     readonly 'settings.scope.exemptTitle': "临时豁免";
     readonly 'settings.scope.exemptDesc': "选定会话并填好轮数后，该会话接下来的 N 轮里，即使你正在查看它、或它被设为静音的子代理，也会照常提醒；每完成一轮减 1，用完自动恢复上面的规则。总开关、情况开关和自动复查静默仍生效。";
     readonly 'settings.exemptions.empty': "还没有临时豁免的会话";
@@ -375,6 +376,7 @@ export declare const en: {
     'settings.scope.viewedNeverDesc': string;
     'settings.scope.viewedAlways': string;
     'settings.scope.viewedAlwaysDesc': string;
+    'settings.exemptions.formatHint': string;
     'settings.scope.exemptTitle': string;
     'settings.scope.exemptDesc': string;
     'settings.exemptions.empty': string;

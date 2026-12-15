@@ -219,6 +219,7 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
     <div className="dsh_notify_scopeGroup">
       <div className="dsh_notify_scopeSubtitle">{t('settings.scope.exemptTitle')}</div>
       <div className="dsh_notify_rowDesc">{t('settings.scope.exemptDesc')}</div>
+      <div className="dsh_notify_exemptFormatHint">{t('settings.exemptions.formatHint')}</div>
       {props.settings.exemptions.length === 0 ? (
         <div className="dsh_notify_exemptEmpty">{t('settings.exemptions.empty')}</div>
       ) : (

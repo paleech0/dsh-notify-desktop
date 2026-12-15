@@ -672,6 +672,7 @@ describe('temporary exemptions UI', () => {
     await act(async () => {
       all.set({ exemptions: [{ sessionId: 's1', roundsLeft: 2 }, { sessionId: 'gone', roundsLeft: 1 }] })
     })
+    expect(container.textContent).toContain(zh['settings.exemptions.formatHint'])
     expect(container.textContent).toContain('会话甲')
     expect(container.textContent).toContain('剩余 2 轮')
     expect(container.textContent).toContain('当前不可选')
