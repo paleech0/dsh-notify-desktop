@@ -51,7 +51,7 @@ describe('host plugin load', () => {
         return undefined
       },
     }
-    await apply(ctx as never)
+    await apply(ctx as never, { registerIdentity: false })
     expect(registeredKey).toBe('notify')
     expect(routes).toContain('/dsh-notify/toast')
     expect(routes).toContain('/dsh-notify/debug')

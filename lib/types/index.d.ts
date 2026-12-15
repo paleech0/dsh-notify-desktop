@@ -78,15 +78,32 @@ export type BodyParseResult = {
  */
 export declare function parseJsonBody(outcome: BodyReadOutcome, res: ServerResponse): BodyParseResult;
 /**
- * The identity half of the child script: pick the first candidate the OS
- * actually knows.
+ * Convert a renderer toast tag into a short, Windows-safe Tag value.
  *
- * `CreateToastNotifier` answers for any string, but only a registered identity
- * reports a `Setting` value; an unregistered one reports null. The candidates
- * arrive newest-first through the environment (never in the command text), and
- * the winner is printed so the host can put it in the diagnostics ring. When
- * none is registered the last candidate (the legacy identity) is used anyway:
- * failing explicitly buys nothing here, and the sound still plays.
+ * Windows identifies an Action Center entry by AppUserModelID + Tag + Group;
+ * reusing the same tag replaces the old entry and can swallow the new banner.
+ * Hashing keeps the resulting tag within Windows' 64-character limit and also
+ * avoids persisting raw session/request ids in the Action Center database.
+ * @param tag - the renderer's tag, when it sent one.
+ * @returns a deterministic `dsh-notify-<32 hex>` tag, or '' when there was no tag.
+ */
+export declare function hostToastTag(tag: unknown): string;
+/**
+ * The identity half of the child script: pick the first candidate Windows can
+ * actually resolve to a name and icon, or fall back safely.
+ *
+ * Tier 1 reads the registry entry the host itself registered (or an official
+ * one): a key is only accepted when it carries a non-empty DisplayName and an
+ * IconUri whose file exists. Tier 2 falls back to CreateToastNotifier().Setting
+ * for shortcut-registered ids. Setting is coarse — DSH 0.3.0-rc.2 reports
+ * Enabled for both its shortcut ids even when only one resolves — so the
+ * plugin-owned id is skipped here until its registry entry passed tier 1;
+ * that keeps the current legacy shortcut as the safe fallback while the
+ * registration is absent, failed or still in flight. If neither tier matches,
+ * the last candidate is used anyway because the sound can still play.
+ *
+ * The candidates arrive through the environment (never in the command text),
+ * and the winner is printed so the host can put it in the diagnostics ring.
  */
 export declare const AUMID_RESOLVE_LINES: readonly string[];
 /**
@@ -120,6 +137,11 @@ export declare const MEDIA_SCRIPT_LINES: readonly string[];
 export declare function buildToastXml(title: string, body: string, audio: string, sticky?: {
     readonly dismissLabel: string;
 }): string;
+/** Host-only options; normal host load calls apply(ctx) with the defaults. */
+export interface HostApplyOptions {
+    /** Set false in unit tests so apply never touches the real HKCU registry. */
+    readonly registerIdentity?: boolean;
+}
 /**
  * Register the projection and the routes.
  *
@@ -127,5 +149,8 @@ export declare function buildToastXml(title: string, body: string, audio: string
  * it is the documented replacement for the deprecated `stateOf(session, key)`
  * read. The owning fiber still releases the registration on unload.
  * @param ctx - host cordis context.
+ * @param options - host-only switches; tests disable the real registry pass.
+ * The default also skips it under NODE_ENV=test so a future apply() test cannot
+ * accidentally touch the developer's HKCU registry.
  */
-export declare function apply(ctx: Context): Promise<void>;
+export declare function apply(ctx: Context, options?: HostApplyOptions): Promise<void>;

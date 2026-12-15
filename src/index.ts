@@ -38,7 +38,8 @@ import { parseEventWavs } from './event-wav.ts'
 import { deleteTextTemplate, readTextLibrary, saveTextTemplate } from './text-store.ts'
 // Type-only: brings the ctx.webServer Context merge into this program.
 import type {} from '@deepseek-ai/dsh-host-webserver'
-import { AUMID_OVERRIDE_ENV, aumidCandidates, parseAumidLine } from './aumid.ts'
+import { AUMID_OVERRIDE_ENV, REGISTERED_IDENTITY_ID, aumidCandidates, parseAumidLine, shouldRegisterIdentity } from './aumid.ts'
+import { REG_EXE, ensureToastIdentity, installedIdentityIcon, type IdentityState } from './identity.ts'
 import { notifyProjection } from './projection.ts'
 
 /** Cordis plugin name (the Loader entry and the client bundle id). */
@@ -953,9 +954,6 @@ function hostSoundOf(sound: unknown, customFile?: unknown): HostSound {
 /** The Windows PowerShell 5.1 host this machine has (pwsh may be absent). */
 const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
 
-/** The registry query tool, fixed the same way {@link POWERSHELL} is. */
-const REG_EXE = 'C:\\Windows\\System32\\reg.exe'
-
 /** Escape one string for the toast XML. */
 function xmlEscape(text: string): string {
   return text
@@ -967,25 +965,64 @@ function xmlEscape(text: string): string {
 }
 
 /**
- * The identity half of the child script: pick the first candidate the OS
- * actually knows.
+ * Convert a renderer toast tag into a short, Windows-safe Tag value.
  *
- * `CreateToastNotifier` answers for any string, but only a registered identity
- * reports a `Setting` value; an unregistered one reports null. The candidates
- * arrive newest-first through the environment (never in the command text), and
- * the winner is printed so the host can put it in the diagnostics ring. When
- * none is registered the last candidate (the legacy identity) is used anyway:
- * failing explicitly buys nothing here, and the sound still plays.
+ * Windows identifies an Action Center entry by AppUserModelID + Tag + Group;
+ * reusing the same tag replaces the old entry and can swallow the new banner.
+ * Hashing keeps the resulting tag within Windows' 64-character limit and also
+ * avoids persisting raw session/request ids in the Action Center database.
+ * @param tag - the renderer's tag, when it sent one.
+ * @returns a deterministic `dsh-notify-<32 hex>` tag, or '' when there was no tag.
+ */
+export function hostToastTag(tag: unknown): string {
+  if (typeof tag !== 'string') return ''
+  const trimmed = tag.trim()
+  if (trimmed === '') return ''
+  return 'dsh-notify-' + createHash('sha256').update(trimmed).digest('hex').slice(0, 32)
+}
+
+/**
+ * The identity half of the child script: pick the first candidate Windows can
+ * actually resolve to a name and icon, or fall back safely.
+ *
+ * Tier 1 reads the registry entry the host itself registered (or an official
+ * one): a key is only accepted when it carries a non-empty DisplayName and an
+ * IconUri whose file exists. Tier 2 falls back to CreateToastNotifier().Setting
+ * for shortcut-registered ids. Setting is coarse — DSH 0.3.0-rc.2 reports
+ * Enabled for both its shortcut ids even when only one resolves — so the
+ * plugin-owned id is skipped here until its registry entry passed tier 1;
+ * that keeps the current legacy shortcut as the safe fallback while the
+ * registration is absent, failed or still in flight. If neither tier matches,
+ * the last candidate is used anyway because the sound can still play.
+ *
+ * The candidates arrive through the environment (never in the command text),
+ * and the winner is printed so the host can put it in the diagnostics ring.
  */
 export const AUMID_RESOLVE_LINES: readonly string[] = [
   '$rawIds = [string]$env:DSH_NOTIFY_AUMIDS',
   '$candidates = @($rawIds -split ";" | Where-Object { $_ -ne "" })',
   '$aumid = $null',
   'foreach ($candidate in $candidates) {',
-  '  try {',
-  '    $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($candidate)',
-  '    if ($null -ne $notifier -and $null -ne $notifier.Setting) { $aumid = $candidate; break }',
-  '  } catch { }',
+  '  foreach ($hive in @("HKCU:", "HKLM:")) {',
+  '    try {',
+  '      $key = $hive + "\\SOFTWARE\\Classes\\AppUserModelId\\" + $candidate',
+  '      if (Test-Path -LiteralPath $key) {',
+  '        $name = (Get-ItemProperty -LiteralPath $key -Name DisplayName -ErrorAction SilentlyContinue).DisplayName',
+  '        $icon = (Get-ItemProperty -LiteralPath $key -Name IconUri -ErrorAction SilentlyContinue).IconUri',
+  '        if (-not [string]::IsNullOrWhiteSpace($name) -and -not [string]::IsNullOrWhiteSpace($icon) -and (Test-Path -LiteralPath ([string]$icon))) { $aumid = $candidate; break }',
+  '      }',
+  '    } catch { }',
+  '  }',
+  '  if ($null -ne $aumid) { break }',
+  '}',
+  'if ($null -eq $aumid) {',
+  '  foreach ($candidate in $candidates) {',
+  '    if ($candidate -eq $env:DSH_NOTIFY_REGISTERED_ID) { continue }',
+  '    try {',
+  '      $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($candidate)',
+  '      if ($null -ne $notifier -and $null -ne $notifier.Setting) { $aumid = $candidate; break }',
+  '    } catch { }',
+  '  }',
   '}',
   'if ($null -eq $aumid) { $aumid = @($candidates)[-1] }',
   '[Console]::Out.WriteLine("DSH_NOTIFY_AUMID=" + $aumid)',
@@ -1002,6 +1039,7 @@ export const TOAST_SCRIPT_LINES: readonly string[] = [
   '$xml = New-Object Windows.Data.Xml.Dom.XmlDocument',
   '$xml.LoadXml($env:DSH_NOTIFY_XML)',
   '$toast = New-Object Windows.UI.Notifications.ToastNotification $xml',
+  'if ($env:DSH_NOTIFY_TAG) { $toast.Tag = $env:DSH_NOTIFY_TAG }',
   '[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($aumid).Show($toast)',
 ]
 
@@ -1094,6 +1132,9 @@ export function buildToastXml(
     + '</binding></visual>' + audio + actions + '</toast>'
 }
 
+/** What this boot's toast identity pass did, for the diagnostics route. */
+let identityState: IdentityState | undefined
+
 /**
  * Raise a Windows toast from the host process.
  *
@@ -1111,6 +1152,7 @@ function showHostToast(
   sound: unknown,
   customFile?: unknown,
   sticky?: { readonly dismissLabel: string },
+  tag = '',
 ): void {
   const chosen = hostSoundOf(sound, customFile)
   const audio = chosen.event === '' ? '<audio silent="true"/>' : '<audio src="' + chosen.event + '"/>'
@@ -1138,6 +1180,8 @@ function showHostToast(
         DSH_NOTIFY_WAVCACHE: wavCache,
         DSH_NOTIFY_FFMPEG: ffmpeg,
         DSH_NOTIFY_AUMIDS: candidates.join(';'),
+        DSH_NOTIFY_REGISTERED_ID: REGISTERED_IDENTITY_ID,
+        DSH_NOTIFY_TAG: tag,
       },
     })
     // Piped stdio, drained rather than ignored: with `stdio: 'ignore'` the
@@ -1202,6 +1246,7 @@ function handleHostToast(req: IncomingMessage, res: ServerResponse): void {
       const parsed = JSON.parse(body) as {
         title?: unknown
         body?: unknown
+        tag?: unknown
         sound?: unknown
         sticky?: unknown
         dismissLabel?: unknown
@@ -1211,7 +1256,7 @@ function handleHostToast(req: IncomingMessage, res: ServerResponse): void {
       const sticky = parsed.sticky === true
         ? { dismissLabel: typeof parsed.dismissLabel === 'string' && parsed.dismissLabel !== '' ? parsed.dismissLabel : 'OK' }
         : undefined
-      showHostToast(title, text, parsed.sound, (parsed as { file?: unknown }).file, sticky)
+      showHostToast(title, text, parsed.sound, (parsed as { file?: unknown }).file, sticky, hostToastTag(parsed.tag))
       res.writeHead(204)
       res.end()
     } catch {
@@ -1463,6 +1508,9 @@ function handleDebug(
     }
     report['sessions'] = rows
     report['client'] = [...clientReports]
+    // What the identity registration did this boot. Deliberately no icon path:
+    // the state reports presence only, so no install/user path is exposed.
+    report['identity'] = identityState ?? null
     // Sound plumbing: without ffmpeg a non-wav custom sound has no way to play,
     // and this is the only place that fact is visible.
     report['media'] = {
@@ -1476,6 +1524,12 @@ function handleDebug(
   res.end(JSON.stringify(report))
 }
 
+/** Host-only options; normal host load calls apply(ctx) with the defaults. */
+export interface HostApplyOptions {
+  /** Set false in unit tests so apply never touches the real HKCU registry. */
+  readonly registerIdentity?: boolean
+}
+
 /**
  * Register the projection and the routes.
  *
@@ -1483,12 +1537,35 @@ function handleDebug(
  * it is the documented replacement for the deprecated `stateOf(session, key)`
  * read. The owning fiber still releases the registration on unload.
  * @param ctx - host cordis context.
+ * @param options - host-only switches; tests disable the real registry pass.
+ * The default also skips it under NODE_ENV=test so a future apply() test cannot
+ * accidentally touch the developer's HKCU registry.
  */
-export async function apply(ctx: Context): Promise<void> {
+export async function apply(ctx: Context, options: HostApplyOptions = {}): Promise<void> {
   // The 0.2.2 runtime returns a callable thenable; the 0.2.0 types still say
   // "disposer", hence the cast.
   const registration = ctx.sessionProjections.register(notifyProjection()) as unknown as Promise<ProjectionHandleFace>
   const handle = await registration
+  identityState = undefined
+  // Register the plugin-owned toast identity in the background: never await it,
+  // never block host load, and abort any in-flight reg.exe when the plugin is
+  // disposed. An explicit DSH_NOTIFY_AUMID list that omits our id is an opt-out
+  // and skips the HKCU write entirely.
+  const registerIdentity = options.registerIdentity ?? process.env['NODE_ENV'] !== 'test'
+  if (registerIdentity && shouldRegisterIdentity(process.env[AUMID_OVERRIDE_ENV])) {
+    ctx.effect(() => {
+      const controller = new AbortController()
+      void ensureToastIdentity({
+        identityId: REGISTERED_IDENTITY_ID,
+        iconPath: installedIdentityIcon(),
+        note,
+        onState: state => { identityState = state },
+        spawn,
+        signal: controller.signal,
+      }).catch(() => { /* a refused identity write never fails host load */ })
+      return () => { controller.abort() }
+    }, 'dsh-notify-desktop: toast identity registration')
+  }
   // Every question reaches this host-side global listener: the ask() service
   // fires the waterfall in the asking agent's scope, and only a global listener
   // sees scopes other than its own. Nothing here answers the question.

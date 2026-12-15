@@ -63,7 +63,7 @@ beforeEach(async () => {
     },
     get: () => undefined,
   }
-  await apply(ctx as never)
+  await apply(ctx as never, { registerIdentity: false })
 })
 
 /** Drive the poll route (GET) and return the parsed payload. */

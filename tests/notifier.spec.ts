@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { SOUND_ROUTE } from '../src/protocol.ts'
-import { appWindowFocused, notificationTag, pendingTag, playSoundOnly, reminderTag, shortPendingKey, shortReasonKey, showToast, soundLibrary } from '../src/client/notifier.ts'
+import { appWindowFocused, notificationTag, pendingTag, playSoundOnly, reminderTag, requestHostToast, shortPendingKey, shortReasonKey, showToast, soundLibrary } from '../src/client/notifier.ts'
 import { FOREGROUND_ROUTE } from '../src/protocol.ts'
 
 /** What the fake platform saw. */
@@ -79,6 +79,32 @@ describe('toast rendering', () => {
     expect(platform.titles).toEqual(['DSH 完成'])
     expect(platform.options[0]?.body).toBe('hello')
     expect(platform.options[0]?.tag).toBe('tag-1')
+  })
+
+  it('forwards the tag to the host so a fresh test toast gets a fresh Windows tag', async () => {
+    const calls: Array<{ url: string; body: string }> = []
+    const original = (globalThis as { fetch?: unknown }).fetch
+    ;(globalThis as { fetch?: unknown }).fetch = ((url: string | URL, init?: RequestInit) => {
+      calls.push({ url: String(url), body: String(init?.body ?? '') })
+      return Promise.resolve(new Response(null, { status: 204 }))
+    }) as typeof fetch
+    try {
+      expect(requestHostToast({
+        title: '测试通知',
+        body: '正文',
+        tag: 'dsh-notify-test-123',
+        sound: 'system:default',
+        onClick: () => {},
+      })).toBe(true)
+      await Promise.resolve()
+      expect(calls).toHaveLength(1)
+      const payload = JSON.parse(calls[0]?.body ?? '{}') as Record<string, unknown>
+      expect(payload['tag']).toBe('dsh-notify-test-123')
+      expect(payload['title']).toBe('测试通知')
+      expect(payload['sound']).toBe('system:default')
+    } finally {
+      ;(globalThis as { fetch?: unknown }).fetch = original
+    }
   })
 
   it('routes the click to the caller', () => {

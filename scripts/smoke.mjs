@@ -26,6 +26,18 @@ const checks = [
   ['host: transcode names its format', host.includes('pcm_s16le -f wav $partial')],
   ['host: rename route', host.includes('rename-sound')],
   ['host: ffmpeg reported to the client', host.includes('ffmpeg:')],
+  [
+    'host: registers the plugin-owned toast identity',
+    host.includes('paleech0.dsh-notify-desktop') && host.includes('AppUserModelId') && host.includes('identity verification failed'),
+  ],
+  [
+    'host: validates a registry identity before the Setting probe',
+    host.includes('DSH_NOTIFY_REGISTERED_ID') && host.includes('Test-Path -LiteralPath $key') && host.includes('Get-ItemProperty -LiteralPath $key -Name DisplayName'),
+  ],
+  [
+    'host: sets ToastNotification.Tag from the forwarded client tag',
+    host.includes('DSH_NOTIFY_TAG') && host.includes('$toast.Tag = $env:DSH_NOTIFY_TAG'),
+  ],
 ]
 
 let failed = 0

@@ -105,7 +105,7 @@ async function captureRoutes(): Promise<RouteTable> {
     on: () => () => undefined,
     get: () => undefined,
   }
-  await apply(ctx as never)
+  await apply(ctx as never, { registerIdentity: false })
   return routes
 }
 
@@ -187,6 +187,17 @@ describe('handleHostToast — UTF-8 chunk boundary', () => {
     expect(xml).not.toContain('\uFFFD')
   })
 
+  it('forwards a hashed tag to the toast child so repeated test clicks do not share a Windows tag', async () => {
+    const body = JSON.stringify({ title: '测试通知', body: '正文', sound: 'system:default', tag: 'dsh-notify-test-1760000000000' })
+    const res = await driveChunked(routes, HOST_TOAST_ROUTE, [Buffer.from(body, 'utf8')])
+    expect(res.status).toBe(204)
+    const call = vi.mocked(spawn).mock.calls.at(-1)
+    expect(call?.[0]).toContain('powershell.exe')
+    const env = (call?.[2] as { env?: Record<string, string> })?.env ?? {}
+    expect(env['DSH_NOTIFY_TAG']).toMatch(/^dsh-notify-[0-9a-f]{32}$/)
+    expect(env['DSH_NOTIFY_TAG']).not.toContain('1760000000000')
+  })
+
   it('rejects a malformed body split mid-character with one 400 and no toast', async () => {
     // The previous test with this name used `JSON.stringify(...)`, which is
     // valid JSON and gets 204 — so it was really repeating the success path.
@@ -200,6 +211,14 @@ describe('handleHostToast — UTF-8 chunk boundary', () => {
     expect(res.status).toBe(400)
     expect(res.ended).toBe(true)
     expect(vi.mocked(spawn)).not.toHaveBeenCalled()
+  })
+})
+
+describe('diagnostics route identity field', () => {
+  it('reports identity as null when no registration pass ran (test-disabled)', async () => {
+    const report = await debug(routes)
+    expect(Object.prototype.hasOwnProperty.call(report, 'identity')).toBe(true)
+    expect(report['identity']).toBeNull()
   })
 })
 

@@ -1,5 +1,29 @@
 import { describe, expect, it } from 'vitest'
-import { AUMID_RESOLVE_LINES, MEDIA_SCRIPT_LINES, TOAST_SCRIPT_LINES, buildToastXml } from '../src/index.ts'
+import { spawnSync } from 'node:child_process'
+import { AUMID_RESOLVE_LINES, MEDIA_SCRIPT_LINES, TOAST_SCRIPT_LINES, buildToastXml, hostToastTag } from '../src/index.ts'
+
+describe('host toast tag', () => {
+  it('hashes a client tag into a deterministic, bounded, path-safe Windows tag', () => {
+    const tag = hostToastTag('dsh-notify-test-1760000000000')
+    expect(tag).toMatch(/^dsh-notify-[0-9a-f]{32}$/)
+    expect(tag.length).toBeLessThanOrEqual(64)
+    expect(hostToastTag('dsh-notify-test-1760000000000')).toBe(tag)
+    expect(hostToastTag('dsh-notify-test-1760000000001')).not.toBe(tag)
+    expect(tag).not.toContain('1760000000000')
+    expect(hostToastTag('')).toBe('')
+    expect(hostToastTag(undefined)).toBe('')
+  })
+
+  it('sets ToastNotification.Tag from the host environment before showing', () => {
+    const script = TOAST_SCRIPT_LINES.join('; ')
+    const create = script.indexOf('New-Object Windows.UI.Notifications.ToastNotification')
+    const setTag = script.indexOf('$toast.Tag = $env:DSH_NOTIFY_TAG')
+    const show = script.indexOf('CreateToastNotifier($aumid).Show($toast)')
+    expect(setTag).toBeGreaterThan(create)
+    expect(show).toBeGreaterThan(setTag)
+    expect(script).toContain('if ($env:DSH_NOTIFY_TAG) { $toast.Tag = $env:DSH_NOTIFY_TAG }')
+  })
+})
 
 describe('host toast identity resolution', () => {
   it('probes the candidate identities before showing the toast', () => {
@@ -8,6 +32,43 @@ describe('host toast identity resolution', () => {
     const show = script.indexOf('CreateToastNotifier($aumid).Show($toast)')
     expect(probe).toBeGreaterThanOrEqual(0)
     expect(show).toBeGreaterThan(probe)
+  })
+
+  it('verifies a complete registry registration before falling back to Setting', () => {
+    const script = AUMID_RESOLVE_LINES.join('\n')
+    const registry = script.indexOf('Test-Path -LiteralPath $key')
+    const displayName = script.indexOf('Get-ItemProperty -LiteralPath $key -Name DisplayName')
+    const iconUri = script.indexOf('Get-ItemProperty -LiteralPath $key -Name IconUri')
+    const setting = script.indexOf('.Setting')
+    expect(registry).toBeGreaterThanOrEqual(0)
+    expect(displayName).toBeGreaterThan(registry)
+    expect(iconUri).toBeGreaterThan(displayName)
+    expect(setting).toBeGreaterThan(iconUri)
+    // Both hives can hold a registration; neither is probed with wildcard paths.
+    expect(script).toContain('@("HKCU:", "HKLM:")')
+    // A built-in plugin id must not be chosen by the coarse Setting tier before
+    // its registry entry is complete; the legacy fallback stays available.
+    expect(script).toContain('$candidate -eq $env:DSH_NOTIFY_REGISTERED_ID')
+  })
+
+  it.skipIf(process.platform !== 'win32')('parses and falls back to the last candidate in Windows PowerShell', () => {
+    const script = [
+      '[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null',
+      ...AUMID_RESOLVE_LINES,
+    ].join('; ')
+    const result = spawnSync('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-Command', script,
+    ], {
+      encoding: 'utf8',
+      windowsHide: true,
+      env: {
+        ...process.env,
+        DSH_NOTIFY_AUMIDS: 'dsh.notify.invalid.probe.id;another.invalid.probe.id',
+        DSH_NOTIFY_REGISTERED_ID: 'paleech0.dsh-notify-desktop',
+      },
+    })
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('DSH_NOTIFY_AUMID=another.invalid.probe.id')
   })
 
   it('transcodes into a .part file and only promotes a finished one', () => {

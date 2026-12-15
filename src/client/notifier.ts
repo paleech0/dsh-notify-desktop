@@ -183,6 +183,10 @@ export function requestHostToast(request: ToastRequest): boolean {
       body: JSON.stringify({
         title: request.title,
         body: request.body,
+        // The tag is what keeps repeated test/preview toasts from replacing an
+        // old same-tag Action Center entry; the host turns it into a safe
+        // Windows ToastNotification.Tag and sets it on the toast.
+        tag: request.tag,
         sound: request.sound,
         sticky: request.sticky === true,
         dismissLabel: request.dismissLabel ?? '',
