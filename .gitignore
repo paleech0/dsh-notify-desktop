@@ -13,3 +13,6 @@ _*.json
 # Local sound sources: generate.py and the original-named copies of the wavs
 # in sounds/ (byte-identical). Finished sounds go in sounds/; never committed.
 /dsh-sounds/
+
+# Local-only agent notes (machine paths and the local workflow); never part of the repo.
+/AGENTS.md
