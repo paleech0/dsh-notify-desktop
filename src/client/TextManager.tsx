@@ -45,8 +45,10 @@ const PROBLEM_KEY: Readonly<Record<string, NotifyKey>> = {
   limit: 'settings.textLibrary.limit',
 }
 
-/** The four placeholders, with the explanation shown under the editor. */
+/** The title/body placeholders, with the explanation shown under the editor. */
 const PLACEHOLDER_HINTS: ReadonlyArray<{ token: string; hint: NotifyKey }> = [
+  { token: '{类型}', hint: 'settings.textEditor.placeholderType' },
+  { token: '{会话}', hint: 'settings.textEditor.placeholderSession' },
   { token: '{工作区}', hint: 'settings.textEditor.placeholderWorkspace' },
   { token: '{状态}', hint: 'settings.textEditor.placeholderStatus' },
   { token: '{内容}', hint: 'settings.textEditor.placeholderBody' },

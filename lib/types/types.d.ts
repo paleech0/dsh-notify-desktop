@@ -181,8 +181,13 @@ export interface SessionExemption {
     /** Further finished turns of this session that stay exempt (1..99). */
     readonly roundsLeft: number;
 }
-/** The built-in title: what the composed title was before templates existed. */
-export declare const DEFAULT_TITLE_TEMPLATE = "{\u5DE5\u4F5C\u533A} \u00B7 {\u72B6\u6001}";
+/**
+ * The built-in title template. The runtime composes it with a width budget:
+ * [子代理 · ]会话名 · 工作区 · 状态. The leading {类型} token expands to the
+ * localized subagent prefix with its separator, or to nothing for an ordinary
+ * session.
+ */
+export declare const DEFAULT_TITLE_TEMPLATE = "{\u7C7B\u578B}{\u4F1A\u8BDD} \u00B7 {\u5DE5\u4F5C\u533A} \u00B7 {\u72B6\u6001}";
 /** The built-in body: just the summary. */
 export declare const DEFAULT_BODY_TEMPLATE = "{\u5185\u5BB9}";
 /**

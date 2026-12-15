@@ -119,6 +119,8 @@ export declare const zh: {
     readonly 'settings.textEditor.titleField': "标题";
     readonly 'settings.textEditor.bodyField': "正文";
     readonly 'settings.textEditor.placeholders': "可用占位符（点一下插入正文）：";
+    readonly 'settings.textEditor.placeholderType': "子代理会话时显示「子代理 · 」，普通会话为空";
+    readonly 'settings.textEditor.placeholderSession': "会话名，用来区分是哪个任务";
     readonly 'settings.textEditor.placeholderWorkspace': "会话所在的工作目录名，用来区分是哪个项目";
     readonly 'settings.textEditor.placeholderStatus': "这条通知表示什么：任务完成 / 待审批 / 仍未处理…";
     readonly 'settings.textEditor.placeholderBody': "这一轮回复的摘要；等待类通知是提问或审批的摘要";
@@ -217,6 +219,8 @@ export declare const zh: {
     readonly 'notify.legacyTextName': "原来的自定义文本";
     readonly 'notify.testTitle': "测试通知";
     readonly 'notify.testBody': "看到这条通知，说明弹窗与默认提示音（Windows 通知）均正常。";
+    readonly 'notify.subagentPrefix': "子代理 · ";
+    readonly 'notify.previewSession': "示例会话";
     readonly 'notify.previewWorkspace': "示例工作区";
     readonly 'notify.previewSampleBody': "这是示例内容；真实通知会显示这一轮的回复摘要。";
 };
@@ -339,6 +343,8 @@ export declare const en: {
     'settings.textEditor.titleField': string;
     'settings.textEditor.bodyField': string;
     'settings.textEditor.placeholders': string;
+    'settings.textEditor.placeholderType': string;
+    'settings.textEditor.placeholderSession': string;
     'settings.textEditor.placeholderWorkspace': string;
     'settings.textEditor.placeholderStatus': string;
     'settings.textEditor.placeholderBody': string;
@@ -437,6 +443,8 @@ export declare const en: {
     'notify.legacyTextName': string;
     'notify.testTitle': string;
     'notify.testBody': string;
+    'notify.subagentPrefix': string;
+    'notify.previewSession': string;
     'notify.previewWorkspace': string;
     'notify.previewSampleBody': string;
 };

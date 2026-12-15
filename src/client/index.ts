@@ -91,12 +91,16 @@ import { buildSessionChoices, type SessionChoiceData } from './session-choices.t
 export const inject = ['sessions', 'slots', 'locale']
 
 /**
- * The list-row field this half reads beyond the published `SessionListState`:
- * a delegated child row carries `origin: 'subagent'` (the sidebar hides those
- * rows by the same field), while an ordinary or forked conversation has none.
+ * The list-row fields this half reads beyond the published SessionListState:
+ * a delegated child row carries origin: 'subagent' (the sidebar hides those
+ * rows by the same field), while an ordinary or forked conversation has none;
+ * displayTitle/title/cwd supply the human-readable title fields.
  */
 interface SessionRowOrigin {
   readonly origin?: 'subagent'
+  readonly displayTitle?: string
+  readonly title?: string
+  readonly cwd?: string
 }
 
 /** The slice of the sessions service this plugin reads. */
@@ -269,15 +273,19 @@ export function apply(ctx: ClientContext): void {
     return true
   }
 
-  /**
-   * The workspace label of a session, for a toast title.
-   * @param sessionId - the session to name.
-   * @returns the workspace name, the session display title, or an empty string.
-   */
-  const sessionLabel = (sessionId: string): string => {
-    const rows = sessions.list.getSnapshot().byId as unknown as Record<string, { displayTitle?: string; cwd?: string } | undefined>
-    const row = rows[sessionId]
-    return workspaceName(row?.cwd) || row?.displayTitle || ''
+  /** The title fields of one session row (whitespace is normalized by template.ts). */
+  interface SessionTitleFields { readonly session: string; readonly workspace: string; readonly subagent: boolean }
+  const sessionTitleOf = (row: SessionRowOrigin | undefined): SessionTitleFields => ({
+    session: (row?.displayTitle || row?.title || '').trim(),
+    workspace: workspaceName(row?.cwd).trim(),
+    subagent: row?.origin === 'subagent',
+  })
+
+  /** Look up a session's title fields from the current list snapshot. */
+  const sessionTitleById = (sessionId: string): SessionTitleFields => {
+    if (sessionId === '') return { session: '', workspace: '', subagent: false }
+    const rows = sessions.list.getSnapshot().byId as unknown as Record<string, SessionRowOrigin | undefined>
+    return sessionTitleOf(rows[sessionId])
   }
 
   const activate = (sessionId: string): void => {
@@ -287,10 +295,34 @@ export function apply(ctx: ClientContext): void {
     )
   }
 
-  /** Whether a session is a delegated child (a `subagent` row on the list). */
-  const isSubagentSession = (sessionId: string): boolean => {
-    const rows = sessions.list.getSnapshot().byId as unknown as Record<string, SessionRowOrigin | undefined>
-    return rows[sessionId]?.origin === 'subagent'
+  /** Whether a session is a delegated child (a subagent row on the list). */
+  const isSubagentSession = (sessionId: string): boolean => sessionTitleById(sessionId).subagent
+
+  /**
+   * Build the live title/body fields for one notification.
+   * @param sessionId - the owning session, or '' for a sessionless service ask.
+   * @param row - the list row when the caller already has it.
+   * @param scenario - selects the localized short status.
+   * @param body - the already-summarized body text.
+   * @param minutes - reminder minutes only.
+   * @returns the parts consumed by renderTitle/renderBody.
+   */
+  const noticeParts = (
+    sessionId: string,
+    row: SessionRowOrigin | undefined,
+    scenario: NotifyScenario,
+    body: string,
+    minutes?: string,
+  ): TemplateParts => {
+    const names = row === undefined ? sessionTitleById(sessionId) : sessionTitleOf(row)
+    return {
+      ...(names.session !== '' ? { session: names.session } : {}),
+      workspace: names.workspace,
+      status: t(shortScenarioKey(scenario)),
+      body,
+      ...(names.subagent ? { kind: t('notify.subagentPrefix') } : {}),
+      ...(minutes !== undefined ? { minutes } : {}),
+    }
   }
 
   /**
@@ -303,7 +335,7 @@ export function apply(ctx: ClientContext): void {
    */
   const textFor = (
     scenario: NotifyScenario,
-    parts: { readonly workspace: string; readonly status: string; readonly body: string; readonly minutes?: string },
+    parts: TemplateParts,
     fallbackBody: string,
   ): { title: string; body: string } => {
     const choice = store.getSnapshot().texts[scenario]
@@ -390,8 +422,6 @@ export function apply(ctx: ClientContext): void {
     readonly firstSeenAt: number
     /** Where the ask came from, for the diagnostics line. */
     readonly source: 'projection' | 'host queue'
-    /** The toast title label: the workspace name, or '' when unknown. */
-    readonly label: string
     /** The owning session's list origin, when the caller already knows it. */
     readonly sessionOrigin?: 'subagent'
   }
@@ -473,11 +503,7 @@ export function apply(ctx: ClientContext): void {
     report('pending ' + where + ' focused=' + String(focused) + ' -> ' + delivery)
     if (decision === null) return
     const scenario = scenarioOfPending(ask.kind)
-    const parts = {
-      workspace: ask.label,
-      status: t(shortScenarioKey(scenario)),
-      body: plainSummary(ask.summary),
-    }
+    const parts = noticeParts(ask.sessionId, undefined, scenario, plainSummary(ask.summary))
     if (isSoundOnly(settings)) {
       // The sound-only mode never raises anything: the decision's sound goes to
       // the host's sound-only route and the ask stays invisible.
@@ -542,18 +568,6 @@ export function apply(ctx: ClientContext): void {
       hostFocused = focused
     }, () => undefined)
   }
-
-  /**
-   * The name a notification shows for one session.
-   *
-   * The workspace (recognisable) rather than the session's DSH-generated
-   * one-word title. Computed only when a toast is actually composed.
-   * @param summary - the session row.
-   * @returns the display name, or '' when the row carries none.
-   */
-  const toastNameOf = (
-    summary: { readonly cwd?: string; readonly displayTitle?: string; readonly title?: string },
-  ): string => workspaceName(summary.cwd) || summary.displayTitle || summary.title || ''
 
   const tick = (): void => {
     const state = sessions.list.getSnapshot()
@@ -640,11 +654,7 @@ export function apply(ctx: ClientContext): void {
           + ' focused=' + String(focused) + ' -> ' + delivery)
         if (decision !== null && reason !== undefined) {
           const scenario = scenarioOfReason(reason)
-          const parts = {
-            workspace: toastNameOf(summary),
-            status: t(shortScenarioKey(scenario)),
-            body: plainSummary(projection.body),
-          }
+          const parts = noticeParts(id, summary as unknown as SessionRowOrigin, scenario, plainSummary(projection.body))
           if (isSoundOnly(settings)) {
             playSoundOnly(decision.sound)
           } else {
@@ -721,7 +731,6 @@ export function apply(ctx: ClientContext): void {
           summary: entry.summary,
           firstSeenAt: now,
           source: 'projection',
-          label: toastNameOf(summary),
           ...(sessionOrigin === undefined ? {} : { sessionOrigin }),
         })
       }
@@ -846,7 +855,6 @@ export function apply(ctx: ClientContext): void {
             summary: typeof item.summary === 'string' ? item.summary : '',
             firstSeenAt: typeof item.at === 'number' ? item.at : Date.now(),
             source: 'host queue',
-            label: sessionLabel(sessionId),
           })
         }
         closedWaits = closed
@@ -884,12 +892,7 @@ export function apply(ctx: ClientContext): void {
       )
       if (!desktopFires) continue
       waits.set(due.key, { ...wait, reminded: true, lastRemindedAt: now })
-      const parts = {
-        workspace: sessionLabel(due.sessionId),
-        status: t(shortScenarioKey('reminder')),
-        body: plainSummary(wait.summary),
-        minutes,
-      }
+      const parts = noticeParts(due.sessionId, undefined, 'reminder', plainSummary(wait.summary), minutes)
       const sound = scenarioSound(settings, 'reminder')
       if (isSoundOnly(settings)) {
         playSoundOnly(sound)
@@ -938,9 +941,10 @@ export function apply(ctx: ClientContext): void {
   const previewParts = (scenario: NotifyScenario): TemplateParts => {
     const ids = sessions.list.getSnapshot().ids
     const first = ids.length > 0 ? ids[0] : undefined
-    const label = first === undefined ? '' : sessionLabel(first)
+    const names = first === undefined ? { session: '', workspace: '', subagent: false } : sessionTitleById(first)
     const parts: TemplateParts = {
-      workspace: label === '' ? t('notify.previewWorkspace') : label,
+      session: names.session === '' ? t('notify.previewSession') : names.session,
+      workspace: names.workspace === '' ? t('notify.previewWorkspace') : names.workspace,
       status: t(shortScenarioKey(scenario)),
       body: t('notify.previewSampleBody'),
     }

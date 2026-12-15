@@ -180,6 +180,9 @@ export function clampTexts(value: unknown): NotifyTexts {
   return out
 }
 
+/** Title template shipped before session names and the subagent prefix were added. */
+const LEGACY_DEFAULT_TITLE_TEMPLATE = '{工作区} · {状态}'
+
 /**
  * Recover the first template iteration's global pair, when it was customized.
  *
@@ -195,7 +198,9 @@ function readLegacyTemplates(saved: Record<string, unknown>): LegacyTextTemplate
   const body = typeof saved['bodyTemplate'] === 'string' ? saved['bodyTemplate'].trim() : ''
   const normalizedTitle = title === '' ? DEFAULT_TITLE_TEMPLATE : title
   const normalizedBody = body === '' ? DEFAULT_BODY_TEMPLATE : body
-  if (normalizedTitle === DEFAULT_TITLE_TEMPLATE && normalizedBody === DEFAULT_BODY_TEMPLATE) return null
+  // Both the old and current built-in title are default text, not a saved custom template.
+  if ((normalizedTitle === DEFAULT_TITLE_TEMPLATE || normalizedTitle === LEGACY_DEFAULT_TITLE_TEMPLATE)
+    && normalizedBody === DEFAULT_BODY_TEMPLATE) return null
   return { title: normalizedTitle, body: normalizedBody }
 }
 

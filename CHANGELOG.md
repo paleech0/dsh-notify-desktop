@@ -37,6 +37,10 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 These reminder and UI fixes were adapted from [PR #7](https://github.com/paleech0/dsh-notify-desktop/pull/7) by @ATRI-KWAII. Thank you for the careful DSH 0.3 investigation and tests; the selected parts were adapted to this branch's viewed-session, subagent-gear and exemption design.
 - **Viewed-session tracking no longer monkey-patches `openSession`**, so disabling or reloading the plugin leaves no wrapper behind, and the OS-level foreground answer is primed at startup.
 
+### Changed
+
+- **Toast titles identify the session, workspace, subagent origin and status on one line.** The built-in title is now `[子代理 · ]会话名 · 工作区 · 状态` (`[Subagent · ]session · workspace · status` in English). It uses a measured **50-unit display-width budget** (ASCII/Latin = 1, CJK/full-width = 2): status is capped at 12, the session name at 18 (13 for subagents), and the workspace takes the remaining budget after the session name, so short session names or statuses lend unused room to the workspace. Any field that exceeds its available width is truncated and ends in `....` (four ASCII dots); the total never exceeds 50 units, so the title stays on one line and leaves the body room. Empty fields are omitted instead of leaving dangling separators. English title statuses are shortened to `approval`, `question`, `plan review` and `waiting` to fit the same budget. Custom text templates gain `{类型}` / `{会话}` (`{type}` / `{session}`) placeholders, and custom titles are clamped to the same budget; old saved `{工作区} · {状态}` templates keep working.
+
 ### Removed
 
 - **Silent Mnemon idle-review switch.** The dedicated switch, its setting, and the projection's Mnemon session/prompt detection were removed. Automatic review sessions are covered by the general subagent gears: quiet by default, with approvals and questions still following the chosen gear.

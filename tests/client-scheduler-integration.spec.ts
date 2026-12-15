@@ -43,6 +43,7 @@ interface Row {
   id: string
   origin?: 'subagent'
   displayTitle?: string
+  cwd?: string
   /** True when DSH retains this row as the main view's session. */
   viewed?: boolean
   projection: NotifyProjectionValue
@@ -67,6 +68,7 @@ function snapshotOf(rows: readonly Row[]): {
     id: string
     origin?: 'subagent'
     displayTitle: string
+    cwd?: string
     retainedBy: Record<string, number>
     projectionValues: { notify: NotifyProjectionValue }
   }>
@@ -77,6 +79,7 @@ function snapshotOf(rows: readonly Row[]): {
     id: string
     origin?: 'subagent'
     displayTitle: string
+    cwd?: string
     retainedBy: Record<string, number>
     projectionValues: { notify: NotifyProjectionValue }
   }> = {}
@@ -85,6 +88,7 @@ function snapshotOf(rows: readonly Row[]): {
       id: row.id,
       ...(row.origin === undefined ? {} : { origin: row.origin }),
       displayTitle: row.displayTitle ?? row.id,
+      ...(row.cwd === undefined ? {} : { cwd: row.cwd }),
       retainedBy: row.viewed === true ? { mainView: 1 } : {},
       projectionValues: { notify: row.projection },
     }
@@ -633,6 +637,40 @@ describe('exemption round accounting', () => {
     h.publish([{ id: 'child', origin: 'subagent', projection: proj({ turn: 0, pending: [{ kind: 'approval', requestId: 'req-1', summary: 'Approve?' }] }) }])
     expect(h.toast).toHaveBeenCalledTimes(1)
     expect(h.settings().exemptions).toEqual([{ sessionId: 'child', roundsLeft: 2 }])
+    h.dispose()
+  })
+})
+describe('notification title fields', () => {
+  it('shows session, workspace and status for an ordinary completion', () => {
+    const h = mount()
+    const base = { id: 'root', displayTitle: 'Fix login', cwd: 'E:/work/notification plugin' }
+    h.publish([{ ...base, projection: proj({ turn: 0 }) }])
+    h.publish([{ ...base, projection: proj({ turn: 1, reason: 'completed', body: 'Done' }) }])
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    expect(h.toast.mock.calls[0]?.[0]?.title).toBe('Fix login · notification plugin · done')
+    expect(h.toast.mock.calls[0]?.[0]?.tag).toBe('dsh-notify-root-t1')
+    h.dispose()
+  })
+
+  it('prefixes every subagent toast with the localized subagent marker', () => {
+    seedSettings({ subagentMode: 'all' })
+    const h = mount()
+    const child = { id: 'child', origin: 'subagent' as const, displayTitle: 'Fix tests', cwd: 'E:/work/notification plugin' }
+    h.publish([{ ...child, projection: proj({ turn: 0 }) }])
+    h.publish([{ ...child, projection: proj({ turn: 1, reason: 'completed', body: 'Tests pass' }) }])
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    expect(h.toast.mock.calls[0]?.[0]?.title).toBe('Subagent · Fix tests · notification plugin · done')
+    h.dispose()
+  })
+
+  it('keeps the subagent marker on approval toasts under the quiet gear', () => {
+    seedSettings({ subagentMode: 'quiet' })
+    const h = mount()
+    const child = { id: 'child', origin: 'subagent' as const, displayTitle: 'Ask child', cwd: 'E:/work/planner' }
+    h.publish([{ ...child, projection: proj({ turn: 0, pending: [] }) }])
+    h.publish([{ ...child, projection: proj({ turn: 0, pending: [{ kind: 'approval', requestId: 'req-1', summary: 'Approve?' }] }) }])
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    expect(h.toast.mock.calls[0]?.[0]?.title).toBe('Subagent · Ask child · planner · approval')
     h.dispose()
   })
 })

@@ -252,8 +252,13 @@ export interface SessionExemption {
   readonly roundsLeft: number
 }
 
-/** The built-in title: what the composed title was before templates existed. */
-export const DEFAULT_TITLE_TEMPLATE = '{工作区} · {状态}'
+/**
+ * The built-in title template. The runtime composes it with a width budget:
+ * [子代理 · ]会话名 · 工作区 · 状态. The leading {类型} token expands to the
+ * localized subagent prefix with its separator, or to nothing for an ordinary
+ * session.
+ */
+export const DEFAULT_TITLE_TEMPLATE = '{类型}{会话} · {工作区} · {状态}'
 
 /** The built-in body: just the summary. */
 export const DEFAULT_BODY_TEMPLATE = '{内容}'

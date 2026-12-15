@@ -421,7 +421,7 @@ describe('notification settings section', () => {
     const editor = container.querySelector('.dsh_notify_editor')
     expect(editor).not.toBeNull()
     // the placeholder chips now carry a one-line explanation each
-    expect(container.querySelectorAll('.dsh_notify_placeholderHint')).toHaveLength(4)
+    expect(container.querySelectorAll('.dsh_notify_placeholderHint')).toHaveLength(6)
     expect(container.textContent).toContain(zh['settings.textEditor.placeholderWorkspace'])
     expect(container.textContent).toContain(zh['settings.textEditor.placeholderMinutes'])
     const inputs = [...container.querySelectorAll('.dsh_notify_editorRow input')] as HTMLInputElement[]

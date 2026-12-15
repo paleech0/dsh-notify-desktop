@@ -481,6 +481,7 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
 
   /** The placeholder values one editor preview renders with. */
   const previewParts = (scenario: NotifyScenario): TemplateParts => ({
+    session: t('notify.previewSession'),
     workspace: t('notify.previewWorkspace'),
     status: t(shortScenarioKey(scenario)),
     body: t('notify.previewSampleBody'),

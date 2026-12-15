@@ -21,6 +21,8 @@ const checks = [
   ['client: two-line sound row', client.includes('dsh_notify_soundItemActions')],
   ['client: reminder-style picker', client.includes('dsh_notify_number') && client.includes('dsh_notify_remindOption')],
   ['client: sticky reminder copy', client.includes('一直留在屏幕上')],
+  ['client: budgeted title fields', client.includes('{类型}{会话} · {工作区} · {状态}') && client.includes('....')],
+  ['client: subagent title prefix', client.includes('子代理 · ') && client.includes('Subagent · ')],
   // The bundle keeps the quotes escaped inside its string literals.
   ['host: reminder-scenario toast', host.includes('scenario=\\"reminder\\"') && host.includes('<actions><action content=')],
   ['host: transcode names its format', host.includes('pcm_s16le -f wav $partial')],
