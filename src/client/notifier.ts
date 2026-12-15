@@ -410,15 +410,14 @@ export function previewToast(request: ToastRequest): boolean {
 }
 
 export function showToast(request: ToastRequest): boolean {
-  // Channel follows focus: an unfocused window is raised by the host (the
-  // renderer silently fails there — measured on 0.2.0-rc.2: hidden AND
-  // merely-unfocused windows both failed). A focused window is raised by the
-  // renderer, which is reliable only then. The decision layer now suppresses
-  // just the viewed session while focused, so a non-viewed session can still
-  // toast while focused and arrives here through the renderer branch.
-  const unfocused = typeof document !== 'undefined' && !document.hasFocus()
-  if (unfocused && requestHostToast(request)) {
-    report('toast delegated to host (window unfocused): ' + request.title)
+  // The host channel is the only reliable Windows path in DSH desktop 0.3.0-rc.2,
+  // focused or unfocused. This matters especially for an allowed background
+  // session while DSH is focused: the renderer's Notification reports `created`
+  // with permission granted, but emits neither onshow nor onerror and no Windows
+  // toast is recorded. Use the renderer only when the host cannot accept the
+  // request at all (for example, no fetch).
+  if (requestHostToast(request)) {
+    report('toast delegated to host: ' + request.title)
     return true
   }
   const api = notificationsApi()
@@ -440,9 +439,9 @@ export function showToast(request: ToastRequest): boolean {
     const notification = new api(request.title, {
       body: request.body,
       tag: request.tag,
-      // The renderer can only mute or not: Chromium's Notification has no way
-      // to name a Windows sound event, so the specific sounds belong to the
-      // host path below (which every toast that is allowed to fire now takes).
+      // Renderer fallback only when the host request cannot be dispatched. It
+      // can only mute or not: Chromium's Notification cannot name a Windows
+      // sound event, so per-situation sounds require the host path above.
       silent: request.sound === 'silent',
     })
     report('toast created perm=' + api.permission + ' tag=' + request.tag)

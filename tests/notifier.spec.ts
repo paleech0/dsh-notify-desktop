@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { SOUND_ROUTE } from '../src/protocol.ts'
+import { HOST_TOAST_ROUTE, SOUND_ROUTE } from '../src/protocol.ts'
 import { appWindowFocused, notificationTag, pendingTag, playSoundOnly, reminderTag, requestHostToast, shortPendingKey, shortReasonKey, showToast, soundLibrary } from '../src/client/notifier.ts'
 import { FOREGROUND_ROUTE } from '../src/protocol.ts'
 
@@ -34,6 +34,8 @@ function installFake(permission: NotificationPermission = 'granted'): FakePlatfo
     }
   }
   ;(globalThis as { Notification?: unknown }).Notification = Fake
+  // Renderer tests are the host-unreachable fallback; leave no real fetch around.
+  ;(globalThis as { fetch?: unknown }).fetch = undefined
   return {
     titles,
     options,
@@ -43,8 +45,12 @@ function installFake(permission: NotificationPermission = 'granted'): FakePlatfo
   }
 }
 
+const originalFetch = globalThis.fetch
+
 afterEach(() => {
   delete (globalThis as { Notification?: unknown }).Notification
+  delete (globalThis as { document?: unknown }).document
+  ;(globalThis as { fetch?: unknown }).fetch = originalFetch
 })
 
 describe('toast rendering', () => {
@@ -107,6 +113,25 @@ describe('toast rendering', () => {
     }
   })
 
+
+  it('uses the host toast channel for an allowed notification while the renderer is focused', async () => {
+    // Regression: a background session completing while DSH is in the foreground was
+    // routed to `new Notification()`, which reports creation but never raises a
+    // Windows toast in DSH desktop 0.3.0-rc.2. The host channel works while focused.
+    const calls: Array<{ url: string; body: string }> = []
+    installFake()
+    ;(globalThis as { document?: unknown }).document = { hasFocus: () => true }
+    ;(globalThis as { fetch?: unknown }).fetch = ((url: string | URL, init?: RequestInit) => {
+      calls.push({ url: String(url), body: String(init?.body ?? '') })
+      return Promise.resolve(new Response(null, { status: 204 }))
+    }) as typeof fetch
+    expect(showToast({ title: '后台完成', body: '正文', tag: 'dsh-notify-s1-t2', sound: 'system:default', onClick: () => {} })).toBe(true)
+    await Promise.resolve()
+    const hostCalls = calls.filter(call => call.url === HOST_TOAST_ROUTE)
+    expect(hostCalls).toHaveLength(1)
+    expect(JSON.parse(hostCalls[0]?.body ?? '{}')).toMatchObject({ title: '后台完成', body: '正文', tag: 'dsh-notify-s1-t2' })
+  })
+
   it('routes the click to the caller', () => {
     const platform = installFake()
     let clicks = 0
@@ -125,8 +150,9 @@ describe('toast rendering', () => {
     expect(platform.titles).toHaveLength(1)
   })
 
-  it('never throws without a platform', () => {
+  it('falls back to the renderer when the host is unavailable and never throws without a platform', () => {
     delete (globalThis as { Notification?: unknown }).Notification
+    ;(globalThis as { fetch?: unknown }).fetch = undefined
     expect(showToast({ title: 't', body: 'b', tag: 'g', sound: 'default', onClick: () => {} })).toBe(false)
   })
 })
