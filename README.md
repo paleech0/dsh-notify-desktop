@@ -41,12 +41,8 @@ clicking it brings the DSH window back to the front.
 
 - **Told when it matters** — turn ends (completed, error, aborted, blocked, max-tokens), approval
   requests, questions, plan reviews, and one nudge for a wait that drags on.
-- **Quiet for the session you are viewing** — that session does not toast while it is on screen and DSH is in front; other sessions still notify, and each event notifies once (three-second de-duplication).
-- **Three subagent gears** — how a background subagent session notifies: never notify / silent on finish but
-  notify while waiting (default) / notify like the main session. The default keeps one delegation from
-  storming, while a child that really stops for an approval or a question still reaches you. The gear mutes
-  each subagent's **own** signals — it is not a task-tree aggregation, so a root that finishes while its
-  children are still running is not held back for them.
+- **Quiet when you are there** — nothing pops while the DSH window has focus, and each event notifies
+  once (three-second de-duplication).
 - **A sound and a text per situation** — nine situations (five turn ends, three waits, one reminder),
   each with its own sound and its own popup text; each situation can store up to three custom texts, and
   every row has a Preview button that shows and plays exactly what it will do.
@@ -97,7 +93,6 @@ this machine; every change applies immediately.
 | Send a test notification | Right below the master switch; always the default Windows sound plus a fixed toast, unaffected by the mode and every setting below — use it to check that the configuration works |
 | Delivery mode | Toast + sound (default) / Toast only (silent) / Sound only (no toast) |
 | Language | Top-right of the card: **Auto** (follow the DSH language) / **中文** / **English**. Only the plugin's own copy and popup texts change; the rest of DSH keeps its language |
-| Which sessions can notify you | Below the delivery mode: **The session you are viewing** (three modes: quiet while viewing/notify in background [default], never notify, always notify), **Subagent sessions** (never notify / silent on finish, notify while waiting [default] / notify like the main session), and **Temporary exemptions** (search a session under Ungrouped or a workspace, then let it bypass the two session rules for a chosen number of turns; the master and situation switches still apply) |
 
 <img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-en.png" width="620" alt="Card 1, Desktop notifications: the language switch in the top-right corner, the master switch, the test notification and the delivery mode">
 
@@ -110,6 +105,7 @@ What "Send a test notification" raises:
 | Group | Switches |
 |---|---|
 | A session ends | Completed / Error / Aborted / Blocked / Token limit reached (each row carries an example) |
+| Silence completed Mnemon idle reviews | On by default. Skips the popup and sound when an automatic Mnemon `spawn` review succeeds. The review and writeback still run, and your existing settings apply to failures, requests for input, and conversations you run yourself. |
 | Waiting on you | Waiting for approval / an answer / a plan review (each row carries an example) |
 
 <img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-situations-en.png" width="620" alt="Card 2, Notify me in which of these situations: the session-ends group and the waiting-on-you group">
