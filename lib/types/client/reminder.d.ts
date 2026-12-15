@@ -18,6 +18,8 @@ export interface PendingWait {
     readonly summary: string;
     /** When the wait was first observed (client clock, ms). */
     readonly firstSeenAt: number;
+    /** Whether the initial notification has been handled (shown or intentionally seeded). */
+    readonly notified?: boolean;
     /** Whether a reminder for this wait has already been sent. */
     readonly reminded: boolean;
     /** When the last reminder went out (0 = none yet); drives the repeat interval. */

@@ -30,7 +30,7 @@ describe('host question records', () => {
       agent: { id: 'session-1' },
     }, 7, 1000)).toEqual({
       seq: 7,
-      key: 'q:plan-review',
+      key: 'q:7:plan-review',
       sessionId: 'session-1',
       kind: 'plan-review',
       summary: 'Plan review',
@@ -103,11 +103,18 @@ describe('questionRecordOf contract — complete AskUserQuestionRequestEvent', (
     expect(record?.sessionId).toBe('sess-a')
   })
 
-  it('derives a stable dedupe key from question ids when there is no wait.callId', () => {
+  it('also accepts the session/sessionId compatibility shapes', () => {
+    expect(questionRecordOf({ questions: [ordinary()], agent: { session: { id: 'sess-b' } } }, 5, 5)?.sessionId).toBe('sess-b')
+    expect(questionRecordOf({ questions: [ordinary()], agent: { session: 'sess-c' } }, 5, 5)?.sessionId).toBe('sess-c')
+    expect(questionRecordOf({ questions: [ordinary()], agent: { sessionId: 'sess-d' } }, 5, 5)?.sessionId).toBe('sess-d')
+  })
+
+  it('scopes a no-callId key by seq so reused question ids stay distinct', () => {
     const a = questionRecordOf({ questions: [ordinary({ id: 'q1' }), ordinary({ id: 'q2' })] }, 6, 6)
     const b = questionRecordOf({ questions: [ordinary({ id: 'q1' }), ordinary({ id: 'q2' })] }, 7, 7)
-    expect(a?.key).toBe('q:q1|q2')
-    expect(a?.key).toBe(b?.key)
+    expect(a?.key).toBe('q:6:q1|q2')
+    expect(b?.key).toBe('q:7:q1|q2')
+    expect(a?.key).not.toBe(b?.key)
   })
 
   it('distinguishes two requests that share summary text but differ in ids', () => {
@@ -137,6 +144,6 @@ describe('questionRecordOf contract — complete AskUserQuestionRequestEvent', (
   it('keeps an approval single-record and non-timed (no invented batching)', () => {
     const record = questionRecordOf({ questions: [approval()] }, 13, 13)
     expect(record?.kind).toBe('approval')
-    expect(record?.key).toBe('q:perm')
+    expect(record?.key).toBe('q:13:perm')
   })
 })

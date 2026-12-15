@@ -6,7 +6,7 @@
  * (or refresh) its exemption. Inside a workspace, main sessions are listed as
  * top-level rows and their subagents follow indented, grouped under the root.
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'
 import type { NotifySettings, SessionExemption } from '../types.ts'
 import type { NotifyKey } from './locales.ts'
@@ -26,6 +26,35 @@ import {
 
 /** How many rows a list or search result renders before "Show more". */
 const PAGE_SIZE = 20
+
+/**
+ * Keep the picker inside its settings scrollport: flip above when there is too
+ * little room below, bound its height, and never spill horizontally past the
+ * section's right edge.
+ * @param trigger - the Add session button.
+ * @param panel - the floating picker panel.
+ */
+function positionExemptPanel(trigger: HTMLElement, panel: HTMLElement): void {
+  const rect = trigger.getBoundingClientRect()
+  let top = 0
+  let bottom = window.innerHeight
+  for (let node = trigger.parentElement; node; node = node.parentElement) {
+    if (!/(scroll|auto|hidden|clip)/.test(window.getComputedStyle(node).overflowY)) continue
+    const bounds = node.getBoundingClientRect()
+    top = Math.max(top, bounds.top)
+    bottom = Math.min(bottom, bounds.bottom)
+  }
+  const above = rect.top - top
+  const below = bottom - rect.bottom
+  const flip = below < 248 && above > below
+  panel.dataset.side = flip ? 'above' : 'below'
+  panel.style.maxHeight = Math.max(80, Math.min(430, (flip ? above : below) - 10)) + 'px'
+  panel.style.top = flip ? 'auto' : ''
+  panel.style.bottom = flip ? 'calc(100% + 6px)' : ''
+  const section = trigger.closest('.dsh_notify_section')?.getBoundingClientRect()
+  const right = section?.right ?? window.innerWidth
+  panel.style.left = Math.min(0, right - rect.left - panel.offsetWidth) + 'px'
+}
 
 /** Props of {@link ExemptionManager}. */
 export interface ExemptionManagerProps {
@@ -83,6 +112,8 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
   const [rounds, setRounds] = useState(String(DEFAULT_EXEMPTION_ROUNDS))
   const root = useRef<HTMLDivElement | null>(null)
   const searchRef = useRef<HTMLInputElement | null>(null)
+  const addRef = useRef<HTMLButtonElement | null>(null)
+  const panelRef = useRef<HTMLDivElement | null>(null)
 
   const resetPanel = (): void => {
     setQuery('')
@@ -136,6 +167,20 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
     : view === 'root' ? [] : (viewWorkspace?.sessions ?? [])
   const viewSessions = useMemo(() => orderedForView(rawViewSessions), [rawViewSessions])
   const viewTitle = view === 'ungrouped' ? t('settings.exemptions.ungrouped') : (viewWorkspace?.title ?? '')
+
+  useLayoutEffect(() => {
+    if (!open) return undefined
+    const place = (): void => {
+      if (addRef.current !== null && panelRef.current !== null) positionExemptPanel(addRef.current, panelRef.current)
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [open, view, query, results.length, limit, disabled])
 
   const startView = (next: string): void => {
     setView(next)
@@ -256,6 +301,7 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
       )}
       <div className="dsh_notify_exemptAddWrap" ref={root}>
         <button
+          ref={addRef}
           type="button"
           className="dsh_notify_button"
           aria-haspopup="dialog"
@@ -272,7 +318,7 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
           {t('settings.exemptions.add')}
         </button>
         {!open ? null : (
-          <div className="dsh_notify_pickerPanel dsh_notify_exemptPicker" role="dialog" aria-label={t('settings.exemptions.pickerTitle')}>
+          <div ref={panelRef} className="dsh_notify_pickerPanel dsh_notify_exemptPicker" role="dialog" aria-label={t('settings.exemptions.pickerTitle')}>
             <div className="dsh_notify_exemptPanelHead">
               <span className="dsh_notify_exemptPanelTitle">{t('settings.exemptions.pickerTitle')}</span>
               <button

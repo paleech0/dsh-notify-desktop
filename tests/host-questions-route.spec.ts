@@ -153,7 +153,7 @@ describe('host question observer → poll route', () => {
     expect(added).toHaveLength(1)
     expect(added[0]?.kind).toBe('approval')
     expect(added[0]?.sessionId).toBe('sess-approval')
-    expect(added[0]?.key).toBe('q:perm')
+    expect(added[0]?.key).toBe('q:' + String(added[0]?.seq) + ':perm')
     // The waterfall settled (answered), so the record is closed for the poller.
     expect(added[0]?.open).toBe(false)
   })

@@ -842,6 +842,11 @@ export const cssText = `
 .dsh_notify_card .dsh_notify_pickerOption[disabled],
 .dsh_notify_card .dsh_notify_pickerHeader[disabled] { opacity: 0.45; cursor: not-allowed; }
 .dsh_notify_exemptMore { margin: 4px 0 2px 8px; font-size: 11.5px; }
+/* Keyboard focus must stay visible on the plugin's self-drawn controls. */
+.dsh_notify_section :focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary, #6b8afd);
+  outline-offset: 2px;
+}
 `
 
 /**

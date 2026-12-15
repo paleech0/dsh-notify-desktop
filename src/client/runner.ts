@@ -59,14 +59,11 @@ export function newPending(
 }
 
 /**
- * The cross-source key for one ask.
+ * The cross-source wording key for an ask that lacks a stable identity.
  *
- * Questions can arrive from two places — the session projection (tool-call
- * asks) and the host's question queue (service-level asks such as the plan
- * review) — and the two carry different ids for the same ask. The queue cannot
- * even name the session for a tool-call ask, so the key must not include the
- * session: it is the summary alone. The cost is that two sessions asking
- * identically-worded questions inside the window notify once.
+ * Identified questions are matched by their session/call id for the whole
+ * wait; only legacy service asks without a session or call id fall back to
+ * comparing summary text between the two sources.
  * @param summary - the ask's one-line summary.
  * @returns the dedupe key.
  */

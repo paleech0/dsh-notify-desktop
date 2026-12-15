@@ -284,6 +284,19 @@ const LANGUAGE_OPTIONS: readonly { readonly value: PluginLanguage; readonly labe
   { value: 'en', labelKey: 'settings.language.en' },
 ]
 
+/** Inherit the settings navigation's size and selected colour: a small bell. */
+export function NotifySectionIcon({ size = 16 }: { size?: number }): ReactElement {
+  return (
+    <svg
+      width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"
+    >
+      <path d="M4 16.8h16c-1.1-.8-1.8-2-1.8-3.3V9.8a6.2 6.2 0 1 0-12.4 0v3.7c0 1.3-.7 2.5-1.8 3.3Z" />
+      <path d="M10 18.6a2.1 2.1 0 0 0 4 0" />
+    </svg>
+  )
+}
+
 /**
  * The notification settings section.
  * @param props - section props supplied by the settings slot.

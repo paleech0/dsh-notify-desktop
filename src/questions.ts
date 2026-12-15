@@ -18,7 +18,7 @@ import type { PendingKind } from './types.ts'
 export interface QuestionRecord {
   /** Monotonic sequence, so a poller can tell new records from old ones. */
   readonly seq: number
-  /** Identity for dedupe: the tool call id when there is one, else a stable question-derived key. */
+  /** Tool call id, or a host request id scoped by sequence for repeatable service questions. */
   readonly key: string
   /** The session the question belongs to ('' when the ask named no agent). */
   readonly sessionId: string
@@ -30,6 +30,11 @@ export interface QuestionRecord {
   readonly at: number
   /** False once the ask settled (answered, aborted or timed out). */
   open: boolean
+}
+
+/** DSH can send a permission decision through the question service. */
+export function questionKind(intent: unknown): PendingKind {
+  return intent === 'approval' || intent === 'plan-review' ? intent : 'question'
 }
 
 /** A one-line string, bounded to a toast-sized length. */
@@ -94,10 +99,13 @@ function summarize(items: readonly AskUserQuestionItem[], primary: AskUserQuesti
  * The question ids are stable per request, so keying on them distinguishes two
  * requests that happen to carry the same summary text.
  */
-function questionKey(items: readonly AskUserQuestionItem[]): string {
+function questionKey(items: readonly AskUserQuestionItem[], seq: number): string {
+  // Services reuse ids such as "plan-review" across unrelated asks. The host
+  // sequence makes each observation unique so a newer request never inherits
+  // (or is cancelled by) an older closed record with the same id.
   const ids = items.map(item => text(item.id, 60)).filter(id => id !== '')
-  if (ids.length === 0) return 'q:' + text(items[0]?.question, 80)
-  return 'q:' + ids.join('|').slice(0, 160)
+  const tail = ids.length === 0 ? text(items[0]?.question, 80) : ids.join('|').slice(0, 160)
+  return 'q:' + seq + ':' + tail
 }
 
 /**
@@ -121,8 +129,19 @@ export function questionRecordOf(input: unknown, seq: number, at: number): Quest
   // question-derived key. `agent.id` is the session identity (the contract's
   // only documented session field).
   const callId = text(request?.wait?.callId, 120)
-  const key = callId !== '' ? callId : questionKey(items)
-  const sessionId = text(request?.agent?.id, 120)
+  const key = callId !== '' ? callId : questionKey(items, seq)
+  // The live Agent exposes the session id as `id`; compatibility shapes include
+  // `session` (string or `{ id }`) and `sessionId` from older/newer hosts.
+  const agent = request?.agent as unknown as {
+    readonly id?: unknown
+    readonly session?: unknown
+    readonly sessionId?: unknown
+  } | undefined
+  const session = agent?.session
+  const sessionId = (typeof session === 'string'
+    ? text(session, 120)
+    : text((session as { readonly id?: unknown } | undefined)?.id, 120))
+    || text(agent?.id, 120) || text(agent?.sessionId, 120)
   return { seq, key, sessionId, kind, summary, at, open: true }
 }
 

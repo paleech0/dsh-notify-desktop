@@ -25,6 +25,13 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - **UTF-8 bodies split across HTTP chunks.** Host toast, report and JSON routes now decode with `setEncoding('utf8')` so a multi-byte character split across chunks is not mangled.
 - **Malformed request bodies are rejected cleanly.** Sound import/delete/rename, text templates, sound and host-toast routes accept only object-shaped bodies and answer once; JSON templates tolerate a leading UTF-8 BOM.
 - **Test notification button debounces rapid clicks** and shows a sending state while it is in progress.
+- **Timed `ask_user_question` waits follow DSH 0.3.** A timed tool can return `{pending:true}` (or a repaired `TOOL_OUTCOME_UNKNOWN` result after resume) while the question is still answerable. The projection now keeps that pending interaction and its reminder until a reply or a definitive failure, and moves to state version 2 so old checkpoints fold from init.
+- **Waiting reminders survive reconnects and host restarts.** The client preserves a confirmed wait's original start time, reminder state and repeat clock across connection resets, ignores late poll responses, resets the host-queue sequence on reset, and stops old closed service records from cancelling a newer request.
+- **Distinct questions with identical wording both notify.** Identity-bearing projection/host asks are matched by session and call id; only legacy anonymous asks fall back to wording. Reused service question ids are scoped by host sequence.
+- **Sessionless service toasts no longer start with a dangling separator.** When the default title template has no workspace, it falls back to the status word.
+- **Settings polish.** The notification settings entry gets a theme-aware bell icon; the temporary-exemption picker now flips above its trigger when it would be clipped by the settings scrollport, limits its height, and stays inside the section; keyboard focus rings are visible.
+
+These reminder and UI fixes were adapted from [PR #7](https://github.com/paleech0/dsh-notify-desktop/pull/7) by @ATRI-KWAII. Thank you for the careful DSH 0.3 investigation and tests; the selected parts were adapted to this branch's viewed-session, subagent-gear and exemption design.
 - **Viewed-session tracking no longer monkey-patches `openSession`**, so disabling or reloading the plugin leaves no wrapper behind, and the OS-level foreground answer is primed at startup.
 
 ### Removed

@@ -3,7 +3,7 @@ import type { PendingKind } from './types.ts';
 export interface QuestionRecord {
     /** Monotonic sequence, so a poller can tell new records from old ones. */
     readonly seq: number;
-    /** Identity for dedupe: the tool call id when there is one, else a stable question-derived key. */
+    /** Tool call id, or a host request id scoped by sequence for repeatable service questions. */
     readonly key: string;
     /** The session the question belongs to ('' when the ask named no agent). */
     readonly sessionId: string;
@@ -16,6 +16,8 @@ export interface QuestionRecord {
     /** False once the ask settled (answered, aborted or timed out). */
     open: boolean;
 }
+/** DSH can send a permission decision through the question service. */
+export declare function questionKind(intent: unknown): PendingKind;
 /**
  * Describe one forwarded ask.
  * @param input - the request the waterfall handed over.

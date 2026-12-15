@@ -77,7 +77,7 @@ import {
   turnAdvance,
   viewedSessionIdsOf,
 } from './runner.ts'
-import { NotifySettingsSection, type NotifySectionInjected } from './SettingsSection.tsx'
+import { NotifySectionIcon, NotifySettingsSection, type NotifySectionInjected } from './SettingsSection.tsx'
 import { createSettingsStore } from './settings.ts'
 import { createTextStore } from './texts.ts'
 import { adoptStyles } from './styles.ts'
@@ -241,12 +241,33 @@ export function apply(ctx: ClientContext): void {
   const observedTurn = new Map<string, number>()
   const knownPending = new Map<string, Set<string>>()
   const waits = new Map<string, PendingWait>()
+  // On reconnect, only resume a clock when fresh data confirms the request.
+  const beforeReset = new Map<string, PendingWait>()
+  // A host timeout may precede the corresponding session update. Hold the
+  // clock (without firing it) only while the closed record is in the queue.
+  let closedWaits = new Map<string, PendingWait>()
   /** Last notify projection seen per session: a stable reference means "unchanged". */
   const lastProjection = new Map<string, unknown>()
   /** The previous tick's session ids, compared without allocating a Set per publish. */
   let lastTickIds: readonly string[] | undefined
   /** Highest question sequence already handled from the host queue. */
   let questionSeq = 0
+  // A new poll can finish while a previous response is still in flight.
+  let sentPoll = 0
+  let acceptedPoll = 0
+
+  /** Reuse a timer (including its reminded flag) without replaying the first toast. */
+  const resumeWait = (key: string, hostStartedAt?: number): boolean => {
+    if (waits.has(key)) return true
+    const previous = beforeReset.get(key) ?? closedWaits.get(key)
+    if (previous === undefined) return false
+    beforeReset.delete(key)
+    closedWaits.delete(key)
+    // A restarted service may reuse its sequence number and question id.
+    if (previous.requestId.startsWith('q:') && hostStartedAt !== previous.firstSeenAt) return false
+    waits.set(key, previous)
+    return true
+  }
 
   /**
    * The workspace label of a session, for a toast title.
@@ -385,6 +406,15 @@ export function apply(ctx: ClientContext): void {
    * @param ask - the ask to consider.
    */
   const notifyAsk = (ask: AskCandidate): void => {
+    // Both the poll and the session projection carry the same timed call id.
+    // The second observation must never restart its clock or notify again.
+    const key = waitKey(ask.sessionId, ask.requestId)
+    const revived = resumeWait(key, ask.source === 'host queue' ? ask.firstSeenAt : undefined)
+    // A wait whose first toast was suppressed (viewed/focused, switch off) may
+    // try again when the other source confirms the same request after the rule
+    // changes. Only a wait whose initial notification already went out is final.
+    if (revived && waits.get(key)?.notified !== false) return
+    const previousWait = waits.get(key)
     const settings = store.getSnapshot()
     const now = Date.now()
     const focused = isFocused()
@@ -395,8 +425,14 @@ export function apply(ctx: ClientContext): void {
     // no wait entry either, so its reminder cannot fire later.
     const silencedChild = !exempt && sessionOrigin === 'subagent' && settings.subagentMode === 'silent'
     const where = ask.kind + ' ' + ask.requestId + ' (' + ask.source + ')'
+    // Older service asks can lack a session or a call id. Only compare their
+    // wording with the opposite source, never two distinct identified calls.
+    const projected = ask.source === 'projection'
+    const fallback = ask.kind === 'question'
+      && (projected || ask.sessionId === '' || ask.requestId.startsWith('q:'))
     const shared = askKey(ask.summary)
-    if (ask.kind !== 'approval' && recentlyKeyed(recent, shared, now, ASK_TWIN_MS)) {
+    const twin = (projected ? 'host:' : 'projection:') + shared
+    if (fallback && recentlyKeyed(recent, twin, now, ASK_TWIN_MS)) {
       report('pending ' + where + ' twin of the other source -> suppressed')
       return
     }
@@ -413,16 +449,21 @@ export function apply(ctx: ClientContext): void {
       recent,
     })
     if (!silencedChild) {
-      waits.set(waitKey(ask.sessionId, ask.requestId), {
-        key: waitKey(ask.sessionId, ask.requestId),
-        sessionId: ask.sessionId,
-        requestId: ask.requestId,
-        kind: ask.kind,
-        summary: ask.summary,
-        firstSeenAt: ask.firstSeenAt,
-        reminded: false,
-        lastRemindedAt: 0,
-      })
+      if (previousWait !== undefined) {
+        waits.set(key, { ...previousWait, notified: decision !== null })
+      } else {
+        waits.set(key, {
+          key,
+          sessionId: ask.sessionId,
+          requestId: ask.requestId,
+          kind: ask.kind,
+          summary: ask.summary,
+          firstSeenAt: ask.firstSeenAt,
+          notified: decision !== null,
+          reminded: false,
+          lastRemindedAt: 0,
+        })
+      }
     }
     const mutedViewed = decision === null && !exempt && viewed.has(ask.sessionId)
       && viewedSessionSuppressed(settings, focused)
@@ -459,7 +500,7 @@ export function apply(ctx: ClientContext): void {
       })
     }
     rememberDecision(recent, ask.sessionId + ':request:' + ask.requestId, now)
-    if (ask.kind !== 'approval') rememberDecision(recent, shared, now)
+    if (fallback) rememberDecision(recent, (projected ? 'projection:' : 'host:') + shared, now, ASK_TWIN_MS)
   }
 
   /**
@@ -644,13 +685,17 @@ export function apply(ctx: ClientContext): void {
         const seeded = new Set<string>()
         for (const entry of pending) {
           seeded.add(entry.requestId)
-          waits.set(waitKey(id, entry.requestId), {
-            key: waitKey(id, entry.requestId),
+          const key = waitKey(id, entry.requestId)
+          if (resumeWait(key)) continue
+          waits.set(key, {
+            key,
             sessionId: id,
             requestId: entry.requestId,
             kind: entry.kind,
             summary: entry.summary,
             firstSeenAt: now,
+            // History is seeded without a toast: do not replay a first source.
+            notified: true,
             reminded: false,
             lastRemindedAt: 0,
           })
@@ -658,13 +703,14 @@ export function apply(ctx: ClientContext): void {
         knownPending.set(id, seeded)
         continue
       }
-      // Same staleness rule as turns: an ask the fold only just caught up with
-      // was already answered in reality, so it must not toast.
+      // An old projection must not produce a new toast. It can still confirm
+      // a question we were already timing before a disconnect or timeout.
       const askIsFresh = projection !== undefined && isFresh(projection.updatedAt, now)
       const arrivals = newPending(previous, pending)
       for (const entry of arrivals) previous.add(entry.requestId)
       for (const entry of arrivals) {
         if (!askIsFresh) {
+          if (resumeWait(waitKey(id, entry.requestId))) continue
           report('pending ' + entry.kind + ' ' + entry.requestId + ' (projection) stale -> suppressed')
           continue
         }
@@ -713,7 +759,10 @@ export function apply(ctx: ClientContext): void {
       for (const id of [...knownPending.keys()]) if (!liveSessions.has(id)) knownPending.delete(id)
       for (const id of [...seenShape.keys()]) if (!liveSessions.has(id)) seenShape.delete(id)
       for (const id of [...lastProjection.keys()]) if (!liveSessions.has(id)) lastProjection.delete(id)
-      for (const entry of [...waits.values()]) if (!liveSessions.has(entry.sessionId)) waits.delete(entry.key)
+      for (const entry of [...waits.values()]) {
+        // A sessionless service ask still has a valid reminder clock.
+        if (entry.sessionId !== '' && !liveSessions.has(entry.sessionId)) waits.delete(entry.key)
+      }
     }
   }
 
@@ -747,11 +796,15 @@ export function apply(ctx: ClientContext): void {
     }
     const fetchImpl = globalThis.fetch
     if (fetchImpl === undefined) return
+    const poll = ++sentPoll
     void fetchImpl(QUESTIONS_ROUTE, { headers: { [FOCUS_HEADER]: '1' } })
       .then(response => (response.ok ? response.json() : undefined))
       .then((payload: unknown) => {
+        if (poll <= acceptedPoll) return
         const items = (payload as { items?: unknown } | undefined)?.items
         if (!Array.isArray(items)) return
+        acceptedPoll = poll
+        const closed = new Map<string, PendingWait>()
         for (const raw of items) {
           const item = raw as {
             seq?: unknown
@@ -765,12 +818,17 @@ export function apply(ctx: ClientContext): void {
           const seq = typeof item.seq === 'number' ? item.seq : 0
           const key = typeof item.key === 'string' ? item.key : ''
           const sessionId = typeof item.sessionId === 'string' ? item.sessionId : ''
-          // A service-level ask carries no session the host can name; it still
-          // deserves a toast, just without the session-jump click.
+          // A service-level ask can lack a session and still deserves a toast.
           if (seq === 0 || key === '') continue
           const waitId = waitKey(sessionId, key)
           if (item.open !== true) {
-            waits.delete(waitId)
+            // The foreground wait ends on timeout too. The session owns any
+            // continued question until a reply or a definitive failure.
+            if (!knownPending.get(sessionId)?.has(key)) {
+              const wait = waits.get(waitId) ?? closedWaits.get(waitId)
+              if (wait !== undefined && !key.startsWith('q:')) closed.set(waitId, wait)
+              waits.delete(waitId)
+            }
             continue
           }
           if (seq <= questionSeq) continue
@@ -790,6 +848,12 @@ export function apply(ctx: ClientContext): void {
             source: 'host queue',
             label: sessionLabel(sessionId),
           })
+        }
+        closedWaits = closed
+        // The queue just confirmed every open service request. Any remaining
+        // service clocks from before a reset are no longer needed.
+        for (const [key, wait] of beforeReset) {
+          if (wait.requestId.startsWith('q:')) beforeReset.delete(key)
         }
       })
       .catch(() => undefined)
@@ -947,9 +1011,24 @@ export function apply(ctx: ClientContext): void {
 
   ctx.effect(() => {
     const reseed = (): void => {
+      // A second disconnect can precede either source's first snapshot.
+      // Keep unconfirmed clocks dormant until that source actually returns.
+      if (knownPending.size > 0) {
+        for (const [key, wait] of beforeReset) {
+          if (!wait.requestId.startsWith('q:')) beforeReset.delete(key)
+        }
+      }
+      for (const [key, wait] of waits) beforeReset.set(key, wait)
+      // A timed request whose host record closed but whose projection has not
+      // confirmed the reply yet must keep its original clock across a reset too.
+      for (const [key, wait] of closedWaits) if (!beforeReset.has(key)) beforeReset.set(key, wait)
+      waits.clear()
       observedTurn.clear()
       knownPending.clear()
-      waits.clear()
+      acceptedPoll = sentPoll
+      questionSeq = 0
+      closedWaits.clear()
+      lastProjection.clear()
     }
     const offReset = ctx.on('connection/reset', reseed)
     // Seed before subscribing so a pre-existing completion is not re-notified.
@@ -976,8 +1055,15 @@ export function apply(ctx: ClientContext): void {
     const timer = setInterval(pollQuestions, QUESTION_POLL_MS)
     return () => {
       clearInterval(timer)
+      acceptedPoll = sentPoll
     }
   }, 'dsh-notify-desktop: question poll')
+
+  // Theme-aware bell for the settings navigation, next to the section entry.
+  ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+    name: 'settings.section.icon',
+    id: 'notify',
+  }, NotifySectionIcon))
 
   // The settings navigation reads this entry's label, and a fresh registration is
   // what makes it re-read one — so a plugin-language change re-registers the

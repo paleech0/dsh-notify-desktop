@@ -49,6 +49,10 @@ export interface NotifySectionInjected {
 }
 /** Full section props: runtime share + injected face + the locale seat. */
 export type NotifySectionProps = PropsRuntime<'settings.section'> & InjectFace<NotifySectionInjected> & PropsLocale<'notify'>;
+/** Inherit the settings navigation's size and selected colour: a small bell. */
+export declare function NotifySectionIcon({ size }: {
+    size?: number;
+}): ReactElement;
 /**
  * The notification settings section.
  * @param props - section props supplied by the settings slot.
