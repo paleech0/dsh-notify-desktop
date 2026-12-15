@@ -181,6 +181,7 @@ export declare const zh: {
     readonly 'settings.exemptions.workspaceCount': "{count} 个工作区";
     readonly 'settings.exemptions.sessionCount': "{count} 个会话";
     readonly 'settings.exemptions.searchCount': "找到 {count} 个会话";
+    readonly 'settings.exemptions.parentBadge': "父会话";
     readonly 'settings.exemptions.subagentBadge': "子代理";
     readonly 'settings.sound.systemDefault': "系统提示音（叮）";
     readonly 'settings.sound.systemIm': "系统消息";
@@ -401,6 +402,7 @@ export declare const en: {
     'settings.exemptions.workspaceCount': string;
     'settings.exemptions.sessionCount': string;
     'settings.exemptions.searchCount': string;
+    'settings.exemptions.parentBadge': string;
     'settings.exemptions.subagentBadge': string;
     'settings.sound.systemDefault': string;
     'settings.sound.systemIm': string;

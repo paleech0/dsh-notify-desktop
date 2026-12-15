@@ -752,8 +752,8 @@ export const cssText = `
   min-width: 0;
 }
 .dsh_notify_exemptOptionTitle { overflow-wrap: anywhere; }
-.dsh_notify_exemptOptionMain .dsh_notify_exemptOptionTitle { font-weight: 500; }
-.dsh_notify_exemptOptionAgent .dsh_notify_exemptOptionTitle { opacity: 0.94; }
+.dsh_notify_exemptOptionMain .dsh_notify_exemptOptionTitle { font-weight: 600; font-size: 14px; letter-spacing: 0.005em; }
+.dsh_notify_exemptOptionAgent .dsh_notify_exemptOptionTitle { font-weight: 400; font-size: 12.5px; opacity: 0.8; }
 .dsh_notify_exemptOptionSub { position: relative; padding-left: 22px !important; }
 .dsh_notify_exemptOptionSub::before {
   content: '';
@@ -793,6 +793,19 @@ export const cssText = `
   border-color: var(--dsw-alias-brand-primary, #6b8afd);
   color: var(--dsw-alias-brand-primary, #6b8afd);
   opacity: 1;
+}
+.dsh_notify_exemptBadgeParent {
+  border-color: transparent;
+  background: rgba(127, 127, 127, 0.2);
+  color: inherit;
+  font-weight: 600;
+  opacity: 0.95;
+}
+.dsh_notify_exemptBadgeSubagent {
+  border-style: solid;
+  background: transparent;
+  font-weight: 400;
+  opacity: 0.68;
 }
 .dsh_notify_exemptParent { font-size: 11px; opacity: 0.58; overflow-wrap: anywhere; }
 .dsh_notify_exemptOption .dsh_notify_exemptTag {

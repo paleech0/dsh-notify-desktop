@@ -196,6 +196,7 @@ export const zh = {
   'settings.exemptions.workspaceCount': '{count} 个工作区',
   'settings.exemptions.sessionCount': '{count} 个会话',
   'settings.exemptions.searchCount': '找到 {count} 个会话',
+  'settings.exemptions.parentBadge': '父会话',
   'settings.exemptions.subagentBadge': '子代理',
 
   // Built-in sound labels.
@@ -430,6 +431,7 @@ export const en = {
   'settings.exemptions.workspaceCount': '{count} workspaces',
   'settings.exemptions.sessionCount': '{count} sessions',
   'settings.exemptions.searchCount': '{count} sessions found',
+  'settings.exemptions.parentBadge': 'Parent session',
   'settings.exemptions.subagentBadge': 'Subagent',
 
   'settings.sound.systemDefault': 'System chime',

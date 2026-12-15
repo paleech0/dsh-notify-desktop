@@ -720,6 +720,27 @@ describe('temporary exemptions UI', () => {
     expect(add?.disabled).toBe(true)
   })
 
+  it('labels a top-level session as Parent only when it has subagents', async () => {
+    const data = sampleData()
+    const { container } = await render({
+      sessionChoices: () => data,
+      subscribeSessionChoices: () => () => {},
+    } as Partial<NotifySectionProps>)
+    await act(async () => {
+      buttons(container, zh['settings.exemptions.add'])[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    const ungrouped = [...container.querySelectorAll('.dsh_notify_pickerHeader')]
+      .find(node => (node.textContent ?? '').includes(zh['settings.exemptions.ungrouped'])) as HTMLButtonElement
+    await act(async () => {
+      ungrouped?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    const loose = [...container.querySelectorAll('.dsh_notify_exemptOption')]
+      .find(node => (node.textContent ?? '').includes('临时会话'))
+    expect(loose).toBeDefined()
+    expect(loose?.querySelector('.dsh_notify_exemptBadgeParent')).toBeNull()
+    expect(loose?.querySelector('.dsh_notify_exemptBadgeSubagent')).toBeNull()
+  })
+
   it('browses ungrouped sessions and workspaces without loading everything at once', async () => {
     const data = sampleData()
     const { container, all } = await render({
@@ -748,8 +769,11 @@ describe('temporary exemptions UI', () => {
     const childIndex = wsRows.findIndex(text => text.includes('子代理乙'))
     expect(mainIndex).toBeGreaterThanOrEqual(0)
     expect(childIndex).toBeGreaterThan(mainIndex)
-    expect(wsRows[mainIndex]).not.toContain(zh['settings.exemptions.subagentBadge'])
-    expect(wsRows[childIndex]).toContain(zh['settings.exemptions.subagentBadge'])
+    const wsNodes = [...container.querySelectorAll('.dsh_notify_exemptOption')]
+    expect(wsNodes[mainIndex]?.querySelector('.dsh_notify_exemptBadgeParent')?.textContent).toBe(zh['settings.exemptions.parentBadge'])
+    expect(wsNodes[mainIndex]?.querySelector('.dsh_notify_exemptBadgeSubagent')).toBeNull()
+    expect(wsNodes[childIndex]?.querySelector('.dsh_notify_exemptBadgeSubagent')?.textContent).toBe(zh['settings.exemptions.subagentBadge'])
+    expect(wsNodes[childIndex]?.querySelector('.dsh_notify_exemptBadgeParent')).toBeNull()
     expect(container.querySelector('.dsh_notify_exemptOptionSub')).not.toBeNull()
     const child = [...container.querySelectorAll('.dsh_notify_exemptOption')]
       .find(node => (node.textContent ?? '').includes('子代理乙')) as HTMLButtonElement

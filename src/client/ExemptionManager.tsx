@@ -127,6 +127,10 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
   }, [open])
 
   const byId = useMemo(() => new Map(data.all.map(choice => [choice.id, choice])), [data])
+  /** Top-level sessions that actually have at least one subagent under them. */
+  const parentSessionIds = useMemo(() => new Set(
+    data.all.filter(choice => choice.isSubagent && choice.rootId !== choice.id).map(choice => choice.rootId),
+  ), [data])
   const searching = query.trim() !== ''
   const results = searching ? filterSessionChoices(data, query) : []
   const workspaceId = view.startsWith('ws:') ? view.slice(3) : ''
@@ -196,7 +200,11 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
             <span className="dsh_notify_exemptOptionTitleRow">
               {choice.isSubagent && choice.depth > 0 ? <span className="dsh_notify_exemptBranch" aria-hidden="true">↳</span> : null}
               <span className="dsh_notify_exemptOptionTitle">{choice.title}</span>
-              {choice.isSubagent ? <span className="dsh_notify_exemptBadge">{t('settings.exemptions.subagentBadge')}</span> : null}
+              {choice.isSubagent ? (
+                <span className="dsh_notify_exemptBadge dsh_notify_exemptBadgeSubagent">{t('settings.exemptions.subagentBadge')}</span>
+              ) : parentSessionIds.has(choice.id) ? (
+                <span className="dsh_notify_exemptBadge dsh_notify_exemptBadgeParent">{t('settings.exemptions.parentBadge')}</span>
+              ) : null}
               {existing === undefined ? null : (
                 <span className="dsh_notify_exemptBadge dsh_notify_exemptBadgeActive">{t('settings.exemptions.already', { rounds: String(existing.roundsLeft) })}</span>
               )}
@@ -225,7 +233,11 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
               <div className="dsh_notify_exemptRow" key={exemption.sessionId}>
                 <span className="dsh_notify_exemptRowMain">
                   <span className="dsh_notify_exemptTitle">{choice?.title ?? t('settings.exemptions.unknown')}</span>
-                  {choice?.isSubagent === true ? <span className="dsh_notify_exemptBadge">{t('settings.exemptions.subagentBadge')}</span> : null}
+                  {choice === undefined ? null : (choice.isSubagent
+                    ? <span className="dsh_notify_exemptBadge dsh_notify_exemptBadgeSubagent">{t('settings.exemptions.subagentBadge')}</span>
+                    : parentSessionIds.has(choice.id)
+                      ? <span className="dsh_notify_exemptBadge dsh_notify_exemptBadgeParent">{t('settings.exemptions.parentBadge')}</span>
+                      : null)}
                 </span>
                 {choice === undefined ? null : (
                   <span className="dsh_notify_exemptTag">{metaOf(choice)}</span>
