@@ -96,7 +96,7 @@ When at least one waiting situation is on, the reminder block below the rows set
 
 <img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-customize-en.png" width="620" alt="Card 3, Notification setup: the sound, text and Preview row for each situation, with the reminder delay and reminder style below">
 
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-libraries-en.png" width="620" alt="The Custom sounds and Custom texts collapsible libraries">
+<img width="851" height="1129" alt="image" src="https://github.com/user-attachments/assets/9778fbc3-49ac-45d0-8198-4b6fb72e05bf" />
 
 ## Sounds
 
