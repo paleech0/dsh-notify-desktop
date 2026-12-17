@@ -94,7 +94,7 @@
 
 只要有一个等待类情况开着，设置行下方就会显示催办区：等待超过多少分钟算拖太久（默认 10 分钟），以及催办方式——**只提醒一次**（默认）、**反复提醒**（每隔 M 分钟再提醒一次）或**常驻提醒**（通知一直留到关闭，音效只响一次）。超时催办也有自己的音效和文字行。卡三截图里是一个示例设置：8 分钟、**常驻提醒**。
 
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-customize-zh.png" width="620" alt="卡三「通知自定义」：每个情况的音效、文本选择与预览，下方是催办区，以及折叠的自定义音效和自定义文本库">
+<img width="862" height="1159" alt="image" src="https://github.com/user-attachments/assets/79d4b573-f901-4cd0-9a0a-0d479df87299" />
 
 ## 音效
 
