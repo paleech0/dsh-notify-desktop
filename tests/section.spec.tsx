@@ -142,6 +142,46 @@ async function typeInto(node: HTMLInputElement | HTMLTextAreaElement, value: str
   })
 }
 
+/** Put the caret (or a selection) into a field the way a real click does. */
+async function placeCaret(node: HTMLInputElement | HTMLTextAreaElement, start: number, end = start): Promise<void> {
+  await act(async () => {
+    node.focus()
+    node.setSelectionRange(start, end)
+    node.dispatchEvent(new Event('select', { bubbles: true }))
+    node.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+  })
+}
+
+/** One placeholder chip in the open editor. */
+function placeholderChip(container: HTMLElement, token: string): HTMLButtonElement {
+  const chip = [...container.querySelectorAll('.dsh_notify_chip')]
+    .find(node => node.textContent === token) as HTMLButtonElement | undefined
+  expect(chip).toBeDefined()
+  return chip as HTMLButtonElement
+}
+
+/** Click one element inside act(). */
+async function clickNode(node: Element | null | undefined): Promise<void> {
+  await act(async () => {
+    node?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+}
+
+/** Expand the custom-text library and start a new template for one situation. */
+async function openTextEditor(container: HTMLElement, scenario: string = zh['settings.scenario.completed']): Promise<HTMLElement> {
+  const header = [...container.querySelectorAll('.dsh_notify_collapseHeader')]
+    .find(node => (node.textContent ?? '').includes(zh['settings.textLibrary.title']))
+  await clickNode(header)
+  const group = [...container.querySelectorAll('.dsh_notify_textGroup')]
+    .find(node => node.querySelector('.dsh_notify_textGroupName')?.textContent === scenario) as HTMLElement | undefined
+  expect(group).toBeDefined()
+  const add = [...(group as HTMLElement).querySelectorAll('button')]
+    .find(node => node.textContent === zh['settings.textLibrary.add'])
+  await clickNode(add)
+  expect(container.querySelector('.dsh_notify_editor')).not.toBeNull()
+  return group as HTMLElement
+}
+
 /** The scenario rows currently rendered. */
 function scenarioNames(container: HTMLElement): string[] {
   return [...container.querySelectorAll('.dsh_notify_scenarioName')].map(node => node.textContent ?? '')
@@ -785,5 +825,145 @@ describe('temporary exemptions UI', () => {
       child?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(all.store.getSnapshot().exemptions).toEqual([{ sessionId: 'child', roundsLeft: 3 }])
+  })
+})
+
+describe('placeholder insertion in the text editor', () => {
+  it('shows concise custom-text guidance and tracks the field being edited', async () => {
+    const { container } = await render()
+    // The short explanation sits with the custom-text section even before expanding it.
+    expect(container.textContent).toContain(zh['settings.textLibrary.desc'])
+    const group = await openTextEditor(container)
+    const target = container.querySelector('.dsh_notify_placeholderTarget')
+    expect(target?.textContent).toContain(zh['settings.textEditor.bodyField'])
+    expect(container.querySelector('.dsh_notify_editorPlaceholders')?.textContent).toContain(zh['settings.textEditor.placeholders'])
+    const inputs = [...group.querySelectorAll('.dsh_notify_editorRow input')] as HTMLInputElement[]
+    await placeCaret(inputs[1] as HTMLInputElement, 0)
+    expect(container.querySelector('.dsh_notify_placeholderTarget')?.textContent).toContain(zh['settings.textEditor.titleField'])
+    const body = group.querySelector('textarea') as HTMLTextAreaElement
+    await placeCaret(body, 0)
+    expect(container.querySelector('.dsh_notify_placeholderTarget')?.textContent).toContain(zh['settings.textEditor.bodyField'])
+  })
+
+  it('inserts a placeholder at the caret in the title and keeps the caret for the next click', async () => {
+    const { container } = await render()
+    const group = await openTextEditor(container)
+    const inputs = [...group.querySelectorAll('.dsh_notify_editorRow input')] as HTMLInputElement[]
+    const title = inputs[1] as HTMLInputElement
+    const body = group.querySelector('textarea') as HTMLTextAreaElement
+    await typeInto(title, '前缀 后缀')
+    await typeInto(body, '正文')
+    await placeCaret(title, 3)
+    const chip = placeholderChip(container, '{状态}')
+    // The chip must not steal focus/selection from the field before its click runs.
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    await act(async () => {
+      chip.dispatchEvent(down)
+    })
+    expect(down.defaultPrevented).toBe(true)
+    await clickNode(chip)
+    expect(title.value).toBe('前缀 {状态}后缀')
+    expect(body.value).toBe('正文')
+    expect(document.activeElement).toBe(title)
+    expect(title.selectionStart).toBe(3 + '{状态}'.length)
+    expect(title.selectionEnd).toBe(3 + '{状态}'.length)
+    await clickNode(placeholderChip(container, '{工作区}'))
+    expect(title.value).toBe('前缀 {状态}{工作区}后缀')
+  })
+
+  it('replaces the selected text in the body with the placeholder', async () => {
+    const { container } = await render()
+    const group = await openTextEditor(container)
+    const inputs = [...group.querySelectorAll('.dsh_notify_editorRow input')] as HTMLInputElement[]
+    const title = inputs[1] as HTMLInputElement
+    const body = group.querySelector('textarea') as HTMLTextAreaElement
+    await typeInto(title, '标题')
+    await typeInto(body, 'A【旧】B')
+    await placeCaret(body, 1, 4)
+    await clickNode(placeholderChip(container, '{内容}'))
+    expect(body.value).toBe('A{内容}B')
+    expect(title.value).toBe('标题')
+    expect(document.activeElement).toBe(body)
+    expect(body.selectionStart).toBe(1 + '{内容}'.length)
+  })
+
+  it('keeps appending to the end of the body when neither field has been focused', async () => {
+    const { container } = await render()
+    const group = await openTextEditor(container)
+    const inputs = [...group.querySelectorAll('.dsh_notify_editorRow input')] as HTMLInputElement[]
+    const title = inputs[1] as HTMLInputElement
+    const body = group.querySelector('textarea') as HTMLTextAreaElement
+    const beforeTitle = title.value
+    const beforeBody = body.value
+    await clickNode(placeholderChip(container, '{会话}'))
+    expect(title.value).toBe(beforeTitle)
+    expect(body.value).toBe(beforeBody + '{会话}')
+  })
+
+  it('confirms before putting the content summary into the title, but still allows it', async () => {
+    const { container } = await render()
+    const group = await openTextEditor(container)
+    const inputs = [...group.querySelectorAll('.dsh_notify_editorRow input')] as HTMLInputElement[]
+    const title = inputs[1] as HTMLInputElement
+    await typeInto(title, '标题 ')
+    await placeCaret(title, title.value.length)
+    await clickNode(placeholderChip(container, '{内容}'))
+    const before = title.value
+    // Nothing is inserted until the user confirms.
+    expect(title.value).toBe(before)
+    const first = container.querySelector('.dsh_notify_placeholderConfirm') as HTMLElement
+    expect(first).not.toBeNull()
+    expect(first.textContent).toContain('{内容}')
+    expect(first.textContent).toContain(zh['settings.textEditor.titleField'])
+    await clickNode(buttons(first, zh['settings.textEditor.cancel'])[0])
+    expect(container.querySelector('.dsh_notify_placeholderConfirm')).toBeNull()
+    expect(title.value).toBe(before)
+    // The user may still insert it after seeing the warning.
+    await clickNode(placeholderChip(container, '{内容}'))
+    const second = container.querySelector('.dsh_notify_placeholderConfirm') as HTMLElement
+    expect(second).not.toBeNull()
+    await clickNode(buttons(second, zh['settings.textEditor.insertAnyway'])[0])
+    expect(title.value).toBe(before + '{内容}')
+    expect(container.querySelector('.dsh_notify_placeholderConfirm')).toBeNull()
+    expect(document.activeElement).toBe(title)
+  })
+
+  it('warns that {分钟} is empty outside the overdue reminder, then allows it', async () => {
+    const { container } = await render()
+    const group = await openTextEditor(container)
+    const body = group.querySelector('textarea') as HTMLTextAreaElement
+    await placeCaret(body, body.value.length)
+    const before = body.value
+    await clickNode(placeholderChip(container, '{分钟}'))
+    expect(body.value).toBe(before)
+    const confirm = container.querySelector('.dsh_notify_placeholderConfirm') as HTMLElement
+    expect(confirm).not.toBeNull()
+    expect(confirm.textContent).toContain(zh['settings.scenario.reminder'])
+    expect(confirm.textContent).toContain(zh['settings.scenario.completed'])
+    await clickNode(buttons(confirm, zh['settings.textEditor.insertAnyway'])[0])
+    expect(body.value).toBe(before + '{分钟}')
+  })
+
+  it('inserts {分钟} into the overdue reminder without asking', async () => {
+    const { container } = await render()
+    const group = await openTextEditor(container, zh['settings.scenario.reminder'])
+    const body = group.querySelector('textarea') as HTMLTextAreaElement
+    await typeInto(body, '已等待 ')
+    await placeCaret(body, body.value.length)
+    await clickNode(placeholderChip(container, '{分钟}'))
+    expect(container.querySelector('.dsh_notify_placeholderConfirm')).toBeNull()
+    expect(body.value).toBe('已等待 {分钟}')
+  })
+
+  it('shows a message instead of inserting past the field limit', async () => {
+    const { container } = await render()
+    const group = await openTextEditor(container)
+    const inputs = [...group.querySelectorAll('.dsh_notify_editorRow input')] as HTMLInputElement[]
+    const title = inputs[1] as HTMLInputElement
+    await typeInto(title, 'x'.repeat(120))
+    await placeCaret(title, 120)
+    await clickNode(placeholderChip(container, '{状态}'))
+    expect(title.value).toBe('x'.repeat(120))
+    expect(container.textContent).toContain(zh['settings.textEditor.insertLimit'])
   })
 })

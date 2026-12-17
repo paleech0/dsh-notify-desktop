@@ -4,6 +4,15 @@
 
 Native Windows notifications for the DSH desktop app. When a session finishes, fails, or stops to ask you something, you get a toast with the sound and text chosen for that situation; click it and the DSH window comes back to the front.
 
+## What's new in 0.4.0
+
+A custom-text update for DSH desktop 0.3.0-rc.3.
+
+- **Placeholders follow the caret.** Clicking a placeholder in the custom-text editor no longer always appends to the end of the body: it inserts at the most recent caret in the title or body (replacing a selection when there is one), then leaves the caret just after the placeholder so you can keep clicking. If neither field has been used yet, it still appends to the end of the body. A small label above the chips says whether the next click goes into Title or Body.
+- **Unsuitable placements ask first — and are still allowed.** `{分钟}` only has a value in the Overdue reminder toast, so inserting it under any other situation (in the title or body) asks for confirmation; `{内容}` is usually a full summary and would be cut by the title's 50-unit budget, so putting it in the title asks too. The confirmation is inline in the editor: Insert anyway writes the token, Cancel leaves the text untouched.
+- **A short note beside Custom texts.** It says up to 3 sets are saved per situation, placeholders insert at the caret in the title or body, and unsuitable choices ask first. The existing per-placeholder explanations are unchanged.
+- **DSH desktop 0.3.0-rc.3 check passed.** The upgrade guides and the type declarations of every interface the plugin uses showed no compatibility code to change; `engines.dsh` remains `^0.3.0-rc.1`, which already accepts rc.3. See Compatibility below for the live smoke record.
+
 ## What's new in 0.3.2
 
 A bug-fix release for automatic notifications while DSH is in the foreground.
@@ -115,7 +124,7 @@ One text per situation: the default text or a custom text (your own title and bo
 
 Titles have a **50-unit display-width budget** (ASCII/Latin characters count 1, CJK and full-width characters count 2). Status is capped at 12 units and the session name at 18 (13 for a subagent); the workspace gets what remains, so a short session name lets more of the workspace show. A field that does not fit is cut by display width and ends in four ASCII dots (`....`), and the whole title never exceeds 50 units. Custom titles are clamped to the same budget, so a title never wraps into the reply summary.
 
-In the editor the name is capped at 24 characters, the title at 120 and the body at 300. The six placeholders `{类型}` `{会话}` `{工作区}` `{状态}` `{内容}` `{分钟}` insert with one click; their English spellings (`{type}`, `{session}`, `{workspace}`, `{status}`, `{body}`, `{minutes}`) work too. A live preview renders while you type, and an empty `{内容}` falls back to that situation's built-in line.
+In the editor the name is capped at 24 characters, the title at 120 and the body at 300. The six placeholders `{类型}` `{会话}` `{工作区}` `{状态}` `{内容}` `{分钟}` insert with one click into the **title or body** that last held the caret — replacing a selection when there is one, or appending to the end of the body if neither field has been used yet — and the editor shows the current target. Their English spellings (`{type}`, `{session}`, `{workspace}`, `{status}`, `{body}`, `{minutes}`) work too. Using `{分钟}` outside the Overdue reminder, or `{内容}` in the title, asks for confirmation first (it would be empty, or cut by the title's 50-unit budget), with Insert anyway still available. A live preview renders while you type, and an empty `{内容}` falls back to that situation's built-in line.
 
 The test notification and Preview are different things: the test button in card 1 always uses fixed copy and the default Windows sound; Preview in card 3 uses the text and sound the situation actually has.
 
@@ -125,14 +134,14 @@ The wording is stored in `%LOCALAPPDATA%\dsh-notify\templates\templates.json` (u
 
 | | |
 |---|---|
-| Verified on | DSH desktop **0.3.0-rc.2** (plugin 0.3.2, 2026-12-15): typecheck, 32 test files / 308 tests, build and smoke are green; the final build loads, and the plugin's toast identity, test-notification tag and preview title were exercised on this runtime ([identity and tag evidence](docs/acceptance/2026-12-15-dsh-0.3.0-rc.2-toast-identity.md)). The real unfocused turn-end end-to-end was last verified on 0.2.2-rc.3 ([evidence](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)) |
-| Declared range | `^0.3.0-rc.1` in the top-level `engines.dsh`. The loader accepts the whole 0.3 line, prereleases included, but only the version above is tested; 0.2.x is outside the range |
+| Verified on | DSH desktop **0.3.0-rc.3** (plugin 0.4.0, 2026-12-17): typecheck, 33 test files / 323 tests, build and smoke are green; after a restart the host plugin is `fiberPhase: active`, the settings section renders, caret insertion / selection replacement / confirmation, template save and delete, and the test notification reaching the Windows notification database were all checked live ([acceptance](docs/acceptance/2026-12-17-dsh-0.3.0-rc.3-compat.md)). The real unfocused turn-end end-to-end was last verified on 0.2.2-rc.3 ([evidence](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)) |
+| Declared range | `^0.3.0-rc.1` in the top-level `engines.dsh`. The loader accepts the whole 0.3 line, prereleases included; the row above is the live baseline for this release, earlier records are in `docs/acceptance/`; 0.2.x is outside the range |
 | Platform | Windows desktop profile only; the web profile has no toast channel and is untested |
 
 The compatibility claim lives in the top-level `engines.dsh` (the field the loader reads first) and is mirrored in `peerDependencies`. The loader ignores a nested `dsh.engines`, which is where 0.2.x declared the range, so 0.3.0 skipped the bundle. On another runtime, grant an exemption:
 
 ```powershell
-dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.3.2 --dsh-version <your-version> --accept-risk
+dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.4.0 --dsh-version <your-version> --accept-risk
 ```
 
 ## How it works

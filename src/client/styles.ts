@@ -245,6 +245,7 @@ export const cssText = `
 }
 .dsh_notify_collapseLabel { font-weight: 600; font-size: 13px; }
 .dsh_notify_collapseCount { font-size: 12px; opacity: 0.6; }
+.dsh_notify_collapseDesc { font-size: 12px; opacity: 0.72; line-height: 1.55; padding-left: 16px; }
 .dsh_notify_collapseBody { display: flex; flex-direction: column; gap: 8px; padding-left: 16px; }
 .dsh_notify_cacheBlock {
   display: flex;
@@ -559,6 +560,17 @@ export const cssText = `
 }
 /* The placeholder list: a chip per token and its explanation, aligned in two columns. */
 .dsh_notify_editorPlaceholders { display: flex; flex-direction: column; gap: 6px; }
+.dsh_notify_placeholderHead { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; }
+.dsh_notify_placeholderTarget {
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.24));
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.08));
+  opacity: 0.82;
+}
 .dsh_notify_placeholderHints {
   display: grid;
   grid-template-columns: 74px minmax(0, 1fr);
@@ -583,6 +595,21 @@ export const cssText = `
   cursor: pointer;
 }
 .dsh_notify_chip:hover { background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.12)); }
+/* An unsuitable placeholder asks first: a quiet amber note, not the red delete confirmation. */
+.dsh_notify_placeholderConfirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(245, 165, 36, 0.4);
+  background: rgba(245, 165, 36, 0.08);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.dsh_notify_placeholderConfirmText { flex: 1 1 260px; min-width: 0; }
+.dsh_notify_placeholderConfirm .dsh_notify_button { height: 26px; padding: 0 10px; font-size: 12px; }
 .dsh_notify_editorPreview {
   display: flex;
   flex-direction: column;

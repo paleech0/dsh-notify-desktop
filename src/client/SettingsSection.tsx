@@ -125,6 +125,8 @@ function Toggle(props: {
 function Collapse(props: {
   id: string
   title: string
+  /** One short line shown beside the section title; optional. */
+  description?: string
   count: string
   open: boolean
   onToggle: () => void
@@ -143,6 +145,9 @@ function Collapse(props: {
         <span className="dsh_notify_collapseLabel">{props.title}</span>
         <span className="dsh_notify_collapseCount">{props.count}</span>
       </button>
+      {props.description === undefined ? null : (
+        <div className="dsh_notify_collapseDesc">{props.description}</div>
+      )}
       {props.open ? <div className="dsh_notify_collapseBody">{props.children}</div> : null}
     </div>
   )
@@ -1005,6 +1010,7 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
         <Collapse
           id="dsh-notify-texts"
           title={t('settings.textLibrary.title')}
+          description={t('settings.textLibrary.desc')}
           count={fmt(t('settings.textLibrary.count'), { count: String(textCount) })}
           open={textsOpen}
           onToggle={() => {

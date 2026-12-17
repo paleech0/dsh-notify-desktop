@@ -8,7 +8,7 @@
  * reads. Only situations that are switched on are listed; the caller decides
  * which those are.
  */
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
 import {
   DEFAULT_BODY_TEMPLATE,
@@ -26,6 +26,12 @@ import {
 import { fmt, type NotifyKey } from './locales.ts'
 import type { TextDraft, TextSaveOutcome } from './texts.ts'
 import { renderBody, renderTitle, type TemplateParts } from './template.ts'
+import {
+  insertPlaceholder,
+  placeholderConcern,
+  type PlaceholderConcern,
+  type TemplateField,
+} from './placeholder.ts'
 
 /** What one editor session needs to know. */
 interface EditorState {
@@ -35,6 +41,15 @@ interface EditorState {
   readonly name: string
   readonly title: string
   readonly body: string
+}
+
+/** A placeholder waiting for the user to confirm an unsuitable placement. */
+interface PendingInsert {
+  readonly field: TemplateField
+  readonly token: string
+  readonly concern: PlaceholderConcern
+  readonly start: number
+  readonly end: number
 }
 
 /** Why the last save failed, as a locale key. */
@@ -232,6 +247,7 @@ export function TextManager(props: TextManagerProps): ReactElement {
                 key={editing.id ?? 'new'}
                 state={editing}
                 t={props.t}
+                scenarioLabel={props.labelOf(editing.scenario)}
                 parts={props.partsOf(editing.scenario)}
                 fallback={props.fallbackOf(editing.scenario)}
                 problem={problem}
@@ -260,6 +276,8 @@ export function TextManager(props: TextManagerProps): ReactElement {
 interface TextEditorProps {
   readonly state: EditorState
   readonly t: (key: NotifyKey) => string
+  /** The display label of the situation being edited (for the warning copy). */
+  readonly scenarioLabel: string
   readonly parts: TemplateParts
   readonly fallback: string
   readonly problem: NotifyKey | null
@@ -277,6 +295,8 @@ function Field(props: {
   multiline?: boolean
   /** Render the value in the half-mono template font (placeholders line up). */
   mono?: boolean
+  /** Marks one of the two placeholder target fields. */
+  field?: TemplateField
   onChange: (value: string) => void
 }): ReactElement {
   const count = String(props.value.length) + '/' + String(props.limit)
@@ -286,6 +306,7 @@ function Field(props: {
       <span className="dsh_notify_editorLabel">{props.label}</span>
       {props.multiline === true ? (
         <textarea
+          data-notify-field={props.field}
           className={'dsh_notify_textArea' + mono}
           value={props.value}
           maxLength={props.limit}
@@ -297,6 +318,7 @@ function Field(props: {
       ) : (
         <input
           type="text"
+          data-notify-field={props.field}
           className={'dsh_notify_textInput' + mono}
           value={props.value}
           maxLength={props.limit}
@@ -316,8 +338,127 @@ function TextEditor(props: TextEditorProps): ReactElement {
   const body = props.state.body === '' ? DEFAULT_BODY_TEMPLATE : props.state.body
   const previewTitle = renderTitle(title, props.parts)
   const previewBody = renderBody(body, props.parts, props.fallback)
+  const editorRef = useRef<HTMLDivElement | null>(null)
+  const [activeField, setActiveField] = useState<TemplateField>('body')
+  const activeFieldRef = useRef<TemplateField>('body')
+  const selectionRef = useRef<Record<TemplateField, { start: number; end: number }>>({
+    title: { start: props.state.title.length, end: props.state.title.length },
+    body: { start: props.state.body.length, end: props.state.body.length },
+  })
+  const pendingCaretRef = useRef<{ field: TemplateField; caret: number } | null>(null)
+  const [pendingInsert, setPendingInsert] = useState<PendingInsert | null>(null)
+  const [insertProblem, setInsertProblem] = useState<NotifyKey | null>(null)
+
+  /** The DOM control that owns one placeholder field. */
+  const fieldNode = (field: TemplateField): HTMLInputElement | HTMLTextAreaElement | null => {
+    const root = editorRef.current
+    if (root === null) return null
+    const node = root.querySelector('[data-notify-field="' + field + '"]')
+    return node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement ? node : null
+  }
+
+  /** Remember a title/body focus and its caret or selected range. */
+  const activate = (field: TemplateField, target?: EventTarget | null): void => {
+    activeFieldRef.current = field
+    setActiveField(previous => (previous === field ? previous : field))
+    const node = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement ? target : fieldNode(field)
+    if (node === null) return
+    selectionRef.current[field] = {
+      start: node.selectionStart ?? node.value.length,
+      end: node.selectionEnd ?? node.value.length,
+    }
+  }
+
+  const eventField = (target: EventTarget | null): TemplateField | null => {
+    if (!(target instanceof HTMLElement)) return null
+    const field = target.dataset.notifyField
+    return field === 'title' || field === 'body' ? field : null
+  }
+
+  /** Focus, click, selection and typing events all refresh the caret snapshot. */
+  const captureFieldEvent = (event: { readonly target: EventTarget | null }): void => {
+    const field = eventField(event.target)
+    if (field !== null) activate(field, event.target)
+  }
+
+  /** Manual typing closes any pending confirmation and clears old notices. */
+  const changeField = (field: TemplateField, value: string): void => {
+    setPendingInsert(null)
+    setInsertProblem(null)
+    props.onChange(field === 'title' ? { title: value } : { body: value })
+  }
+
+  /** Insert at the remembered range; over-limit insertions leave the text untouched. */
+  const applyInsert = (field: TemplateField, token: string, start: number, end: number): void => {
+    setPendingInsert(null)
+    const limit = field === 'title' ? TEXT_TITLE_LIMIT : TEXT_BODY_LIMIT
+    const result = insertPlaceholder(props.state[field], start, end, token, limit)
+    if (result === null) {
+      setInsertProblem('settings.textEditor.insertLimit')
+      return
+    }
+    setInsertProblem(null)
+    pendingCaretRef.current = { field, caret: result.caret }
+    props.onChange(field === 'title' ? { title: result.value } : { body: result.value })
+  }
+
+  /** Place a chip into the field that last held the caret, or ask first. */
+  const choosePlaceholder = (token: string): void => {
+    const field = activeFieldRef.current
+    const selection = selectionRef.current[field]
+    const concern = placeholderConcern(props.state.scenario, field, token)
+    setInsertProblem(null)
+    if (concern !== null) {
+      setPendingInsert({ field, token, concern, start: selection.start, end: selection.end })
+      return
+    }
+    applyInsert(field, token, selection.start, selection.end)
+  }
+
+  const confirmInsert = (): void => {
+    if (pendingInsert === null) return
+    applyInsert(pendingInsert.field, pendingInsert.token, pendingInsert.start, pendingInsert.end)
+  }
+
+  // After React writes the inserted token, put the caret right after it and
+  // keep the field focused so the next chip inserts in sequence.
+  useLayoutEffect(() => {
+    const pending = pendingCaretRef.current
+    if (pending === null) return
+    pendingCaretRef.current = null
+    const node = fieldNode(pending.field)
+    if (node === null) return
+    node.focus()
+    node.setSelectionRange(pending.caret, pending.caret)
+    selectionRef.current[pending.field] = { start: pending.caret, end: pending.caret }
+    activeFieldRef.current = pending.field
+    setActiveField(previous => (previous === pending.field ? previous : pending.field))
+  }, [props.state.title, props.state.body])
+
+  const fieldLabel = (field: TemplateField): string =>
+    props.t(field === 'title' ? 'settings.textEditor.titleField' : 'settings.textEditor.bodyField')
+
+  const pendingMessage = pendingInsert === null
+    ? ''
+    : pendingInsert.concern === 'content-in-title'
+      ? fmt(props.t('settings.textEditor.confirmContentInTitle'), { token: pendingInsert.token })
+      : fmt(props.t('settings.textEditor.confirmMinutes'), {
+          token: pendingInsert.token,
+          scenario: props.scenarioLabel,
+          field: fieldLabel(pendingInsert.field),
+        })
+
   return (
-    <div className="dsh_notify_editor">
+    <div
+      className="dsh_notify_editor"
+      ref={editorRef}
+      onFocusCapture={captureFieldEvent}
+      onClickCapture={captureFieldEvent}
+      onMouseUpCapture={captureFieldEvent}
+      onKeyUpCapture={captureFieldEvent}
+      onSelectCapture={captureFieldEvent}
+      onChangeCapture={captureFieldEvent}
+    >
       <Field
         label={props.t('settings.textEditor.name')}
         value={props.state.name}
@@ -331,8 +472,9 @@ function TextEditor(props: TextEditorProps): ReactElement {
         value={props.state.title}
         limit={TEXT_TITLE_LIMIT}
         mono
+        field="title"
         onChange={value => {
-          props.onChange({ title: value })
+          changeField('title', value)
         }}
       />
       <Field
@@ -341,20 +483,29 @@ function TextEditor(props: TextEditorProps): ReactElement {
         limit={TEXT_BODY_LIMIT}
         multiline
         mono
+        field="body"
         onChange={value => {
-          props.onChange({ body: value })
+          changeField('body', value)
         }}
       />
       <div className="dsh_notify_editorPlaceholders">
-        <div className="dsh_notify_rowDesc">{props.t('settings.textEditor.placeholders')}</div>
+        <div className="dsh_notify_placeholderHead">
+          <div className="dsh_notify_rowDesc">{props.t('settings.textEditor.placeholders')}</div>
+          <span className="dsh_notify_placeholderTarget">
+            {fmt(props.t('settings.textEditor.insertTarget'), { field: fieldLabel(activeField) })}
+          </span>
+        </div>
         <div className="dsh_notify_placeholderHints">
           {PLACEHOLDER_HINTS.map(placeholder => (
             <div className="dsh_notify_placeholderHint" key={placeholder.token}>
               <button
                 type="button"
                 className="dsh_notify_chip"
+                onMouseDown={event => {
+                  event.preventDefault()
+                }}
                 onClick={() => {
-                  props.onChange({ body: props.state.body + placeholder.token })
+                  choosePlaceholder(placeholder.token)
                 }}
               >
                 {placeholder.token}
@@ -363,12 +514,34 @@ function TextEditor(props: TextEditorProps): ReactElement {
             </div>
           ))}
         </div>
+        {pendingInsert === null ? null : (
+          <div
+            className="dsh_notify_placeholderConfirm"
+            role="alertdialog"
+            aria-label={props.t('settings.textEditor.confirmInsertLabel')}
+          >
+            <span className="dsh_notify_placeholderConfirmText">{pendingMessage}</span>
+            <button type="button" className="dsh_notify_button" onClick={confirmInsert}>
+              {props.t('settings.textEditor.insertAnyway')}
+            </button>
+            <button
+              type="button"
+              className="dsh_notify_button"
+              onClick={() => {
+                setPendingInsert(null)
+              }}
+            >
+              {props.t('settings.textEditor.cancel')}
+            </button>
+          </div>
+        )}
       </div>
       <div className="dsh_notify_editorPreview">
         <div className="dsh_notify_rowDesc">{props.t('settings.textEditor.preview')}</div>
         <div className="dsh_notify_previewTitle">{previewTitle}</div>
         <div className="dsh_notify_previewBody">{previewBody}</div>
       </div>
+      {insertProblem === null ? null : <div className="dsh_notify_error">{props.t(insertProblem)}</div>}
       {props.problem === null ? null : <div className="dsh_notify_error">{props.t(props.problem)}</div>}
       <div className="dsh_notify_editorActions">
         <button

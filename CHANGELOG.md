@@ -4,6 +4,18 @@ All notable changes to this plugin are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-17
+
+### Added
+
+- **Placeholders insert at the caret of the title or body last edited.** A chip click now inserts at the remembered title/body caret and replaces the current selection when there is one; focus and caret stay just after the token so consecutive clicks insert in order. When neither field has been used yet, chips still append to the end of the body, as before. The editor shows the current target next to the placeholder heading.
+- **An inline confirmation for unsuitable placements, without blocking them.** Inserting `{分钟}` outside the `reminder` situation (title or body) warns that the placeholder has no value there; inserting `{内容}` into the title warns that the usual full summary will be cut by the 50-unit title budget. The confirmation's **Insert anyway** button inserts the token as usual and **Cancel** leaves the draft unchanged. An insertion that would exceed the title or body limit is refused with a short notice.
+- **Short guidance beside the Custom texts section.** The section now carries a concise note covering its per-situation limit and caret-following placeholders, and the placeholder heading shows whether the next click will land in the title or the body. The per-placeholder explanations are unchanged.
+
+### Compatibility
+
+- **Checked and smoke-tested on DSH desktop 0.3.0-rc.3.** The rc.1 → rc.2 → rc.3 upgrade guides and the type declarations of every package surface this plugin uses showed no required compatibility change. `engines.dsh` stays `^0.3.0-rc.1`, which already accepts rc.3. The live record is in [docs/acceptance/2026-12-17-dsh-0.3.0-rc.3-compat.md](docs/acceptance/2026-12-17-dsh-0.3.0-rc.3-compat.md).
+
 ## [0.3.2] - 2026-12-15
 
 ### Fixed
