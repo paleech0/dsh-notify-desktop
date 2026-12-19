@@ -134,14 +134,14 @@ The wording is stored in `%LOCALAPPDATA%\dsh-notify\templates\templates.json` (u
 
 | | |
 |---|---|
-| Verified on | DSH desktop **0.3.0-rc.3** (plugin 0.4.0, 2026-12-17): typecheck, 33 test files / 323 tests, build and smoke are green; after a restart the host plugin is `fiberPhase: active`, the settings section renders, caret insertion / selection replacement / confirmation, template save and delete, and the test notification reaching the Windows notification database were all checked live ([acceptance](docs/acceptance/2026-12-17-dsh-0.3.0-rc.3-compat.md)). The real unfocused turn-end end-to-end was last verified on 0.2.2-rc.3 ([evidence](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)) |
+| Verified on | DSH desktop **0.3.0-rc.4** (plugin 0.4.1, 2026-12-19): typecheck, 33 test files / 325 tests, build and smoke are green; after a restart and re-enable the host plugin is `fiberPhase: active`, the Notifications settings page renders, the Custom sounds note sits with its header, the light-theme picker selected fill is visible, and the test notification reached the Windows notification database ([acceptance](docs/acceptance/2026-12-19-dsh-0.3.0-rc.4-compat.md)). The real unfocused turn-end end-to-end was last verified on 0.2.2-rc.3 ([evidence](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)) |
 | Declared range | `^0.3.0-rc.1` in the top-level `engines.dsh`. The loader accepts the whole 0.3 line, prereleases included; the row above is the live baseline for this release, earlier records are in `docs/acceptance/`; 0.2.x is outside the range |
 | Platform | Windows desktop profile only; the web profile has no toast channel and is untested |
 
 The compatibility claim lives in the top-level `engines.dsh` (the field the loader reads first) and is mirrored in `peerDependencies`. The loader ignores a nested `dsh.engines`, which is where 0.2.x declared the range, so 0.3.0 skipped the bundle. On another runtime, grant an exemption:
 
 ```powershell
-dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.4.0 --dsh-version <your-version> --accept-risk
+dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.4.1 --dsh-version <your-version> --accept-risk
 ```
 
 ## How it works

@@ -845,6 +845,22 @@ describe('placeholder insertion in the text editor', () => {
     expect(container.querySelector('.dsh_notify_placeholderTarget')?.textContent).toContain(zh['settings.textEditor.bodyField'])
   })
 
+  it('moves the custom-sound summary to the Custom sounds header, not the setup intro', async () => {
+    const { container } = await render()
+    const intro = [...container.querySelectorAll('.dsh_notify_cardDesc')]
+      .map(node => node.textContent ?? '')
+      .find(text => text.includes('给每个已勾选的情况'))
+    expect(intro).toBe(zh['settings.customize.desc'])
+    expect(intro).not.toContain('自定义音效')
+    const collapses = [...container.querySelectorAll('.dsh_notify_collapse')]
+    const sound = collapses.find(node => node.querySelector('.dsh_notify_collapseLabel')?.textContent === zh['settings.soundLibrary.title'])
+    expect(sound?.querySelector('.dsh_notify_collapseDesc')?.textContent).toBe(zh['settings.soundLibrary.hint'])
+    const text = collapses.find(node => node.querySelector('.dsh_notify_collapseLabel')?.textContent === zh['settings.textLibrary.title'])
+    expect(text?.querySelector('.dsh_notify_collapseDesc')?.textContent).toBe(zh['settings.textLibrary.desc'])
+    expect(en['settings.customize.desc']).not.toContain('Custom sounds')
+    expect(en['settings.soundLibrary.hint']).toContain('imported here')
+  })
+
   it('inserts a placeholder at the caret in the title and keeps the caret for the next click', async () => {
     const { container } = await render()
     const group = await openTextEditor(container)

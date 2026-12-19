@@ -25,6 +25,8 @@ const checks = [
   ['client: unsuitable placeholder confirmation copy', client.includes('只在「超时催办」里有值') && client.includes('仍要插入到标题吗')],
   ['client: confirmation still allows insertion', client.includes('仍然插入') && client.includes('Insert anyway')],
   ['client: custom-text section guidance', client.includes('每个情况最多保存 3 套自定义标题和正文')],
+  ['client: custom-sound summary at its library', client.includes('音效来自内置列表，或「自定义音效」里导入的文件') && client.includes('from the files imported here')],
+  ['client: custom-sound copy removed from setup intro', !client.includes('或下方「自定义音效」里导入的文件') && !client.includes('imported under "Custom sounds"')],
   ['client: budgeted title fields', client.includes('{类型}{会话} · {工作区} · {状态}') && client.includes('....')],
   ['client: subagent title prefix', client.includes('子代理 · ') && client.includes('Subagent · ')],
   // The bundle keeps the quotes escaped inside its string literals.

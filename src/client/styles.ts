@@ -375,9 +375,11 @@ export const cssText = `
   text-align: left;
   transition: border-color 120ms ease, background-color 120ms ease;
 }
+/* Light theme maps bg-layer-1/2/3 to the same white; use the interactive fills
+   so hover and selection stay visible in both themes. */
 .dsh_notify_card .dsh_notify_pickerTrigger:hover {
-  border-color: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.45));
-  background-color: var(--dsw-alias-bg-layer-3, rgba(127, 127, 127, 0.14));
+  border-color: var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.45));
+  background-color: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.14));
 }
 .dsh_notify_card .dsh_notify_pickerTrigger:focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary, rgba(77, 107, 254, 0.6));
@@ -423,7 +425,7 @@ export const cssText = `
   text-align: left;
   cursor: pointer;
 }
-.dsh_notify_card .dsh_notify_pickerHeader:hover { background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.12)); }
+.dsh_notify_card .dsh_notify_pickerHeader:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12)); }
 /* The text picker's two headers are plain labels, not expanders. */
 .dsh_notify_card .dsh_notify_pickerHeaderStatic { cursor: default; }
 .dsh_notify_card .dsh_notify_pickerHeaderStatic:hover { background: transparent; }
@@ -463,10 +465,11 @@ export const cssText = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dsh_notify_card .dsh_notify_pickerOption:hover { background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.14)); }
+.dsh_notify_card .dsh_notify_pickerOption:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.14)); }
 .dsh_notify_card .dsh_notify_pickerOption.is-selected {
   color: var(--dsw-alias-brand-primary, #6b8afd);
   font-weight: 600;
+  background: var(--dsw-alias-interactive-bg-active, rgba(127, 127, 127, 0.18));
 }
 .dsh_notify_pickerEmpty { padding: 2px 8px 8px 20px; font-size: 12px; opacity: 0.68; }
 .dsh_notify_textPanel { width: 230px; }

@@ -4,6 +4,20 @@ All notable changes to this plugin are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-19
+
+### Changed
+
+- **Custom-sounds guidance now sits beside the Custom sounds library.** The note about where sounds come from and what deleting an imported sound does moved out of the Notification setup intro and onto the Custom sounds header, matching the Custom texts note; the intro now covers only the per-situation sound/text pickers and Preview.
+
+### Fixed
+
+- **Dropdown highlights stay visible in the light theme.** Picker triggers, group headers and option rows now use DSH's theme-aware interactive hover/active fills, and selected options carry the active fill. Previously the hover background used background-layer tokens that are white in the light theme, so the pointer position was invisible.
+
+### Compatibility
+
+- **Checked and smoke-tested on DSH desktop 0.3.0-rc.4.** No compatibility code change was required; `engines.dsh` stays `^0.3.0-rc.1`, which already accepts rc.4. The live record is in [docs/acceptance/2026-12-19-dsh-0.3.0-rc.4-compat.md](docs/acceptance/2026-12-19-dsh-0.3.0-rc.4-compat.md).
+
 ## [0.4.0] - 2026-12-17
 
 ### Added

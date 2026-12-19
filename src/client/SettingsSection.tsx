@@ -832,6 +832,7 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
         <Collapse
           id="dsh-notify-sounds"
           title={t('settings.soundLibrary.title')}
+          description={t('settings.soundLibrary.hint')}
           count={fmt(t('settings.soundLibrary.count'), { count: String(library.custom.length) })}
           open={soundsOpen}
           onToggle={() => {

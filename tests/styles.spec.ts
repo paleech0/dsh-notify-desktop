@@ -51,4 +51,22 @@ describe('settings stylesheet', () => {
     expect(cssText).toContain('.dsh_notify_soundItemMain')
     expect(cssText).toContain('.dsh_notify_soundItemActions')
   })
+
+  it('gives picker hover and selected rows theme-visible fills in light and dark', () => {
+    const block = (selector: string): string => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const match = cssText.match(new RegExp(escaped + '\\s*\\{([^}]*)\\}'))
+      return match?.[1] ?? ''
+    }
+    for (const selector of [
+      '.dsh_notify_card .dsh_notify_pickerOption:hover',
+      '.dsh_notify_card .dsh_notify_pickerHeader:hover',
+      '.dsh_notify_card .dsh_notify_pickerTrigger:hover',
+    ]) {
+      const style = block(selector)
+      expect(style, selector).toContain('var(--dsw-alias-interactive-bg-hover')
+      expect(style, selector).not.toContain('--dsw-alias-bg-layer')
+    }
+    expect(block('.dsh_notify_card .dsh_notify_pickerOption.is-selected')).toContain('var(--dsw-alias-interactive-bg-active')
+  })
 })

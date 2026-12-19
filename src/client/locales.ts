@@ -31,7 +31,7 @@ export const zh = {
 
   // Card 3 — per-situation sound + text, and the two libraries.
   'settings.customize.title': '通知自定义',
-  'settings.customize.desc': '给每个已勾选的情况分别挑选音效和弹窗文本；点「预览效果」马上看/听。没勾的情况不会出现在这里，新增情况请在上面的「选择接收以下哪种情况的通知」里勾选。音效来自内置列表，或下方「自定义音效」里导入的文件；删除某个文件时，用到它的情况会自动改为默认音效。',
+  'settings.customize.desc': '给每个已勾选的情况分别挑选音效和弹窗文本；点「预览效果」马上看/听。没勾的情况不会出现在这里，新增情况请在上面的「选择接收以下哪种情况的通知」里勾选。',
   'settings.scenario.sound': '音效',
   'settings.scenario.text': '文本',
   'settings.scenario.preview': '预览效果',
@@ -72,6 +72,7 @@ export const zh = {
 
   // The custom-sound library (collapsed).
   'settings.soundLibrary.title': '自定义音效',
+  'settings.soundLibrary.hint': '音效来自内置列表，或「自定义音效」里导入的文件；删除某个文件时，用到它的情况会自动改为默认音效。',
   'settings.soundLibrary.count': '{count} 个文件',
   'settings.soundLibrary.empty': '还没有自定义音效',
   'settings.soundLibrary.add': '添加音效…',
@@ -281,7 +282,7 @@ export const en = {
   'settings.mode.soundDesc': 'Play the chosen sound without a toast.',
 
   'settings.customize.title': 'Notification setup',
-  'settings.customize.desc': 'Pick a sound and a popup text for each situation you enabled; Preview shows and plays it right away. Disabled situations do not appear here; to add one, tick it in the situations card above. Sounds come from the built-in list or from the files imported under "Custom sounds"; deleting one of those files switches every situation using it back to its default sound.',
+  'settings.customize.desc': 'Pick a sound and a popup text for each situation you enabled; Preview shows and plays it right away. Disabled situations do not appear here; to add one, tick it in the situations card above.',
   'settings.scenario.sound': 'Sound',
   'settings.scenario.text': 'Text',
   'settings.scenario.preview': 'Preview',
@@ -321,6 +322,7 @@ export const en = {
   'settings.text.pickerLabel': 'Choose the popup text',
 
   'settings.soundLibrary.title': 'Custom sounds',
+  'settings.soundLibrary.hint': 'Sounds come from the built-in list or from the files imported here; deleting one of those files switches every situation using it back to its default sound.',
   'settings.soundLibrary.count': '{count} file(s)',
   'settings.soundLibrary.empty': 'No custom sounds yet',
   'settings.soundLibrary.add': 'Add sound…',

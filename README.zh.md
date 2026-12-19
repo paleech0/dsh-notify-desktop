@@ -132,14 +132,14 @@ scoop install ffmpeg           # 已装 Scoop
 
 | | |
 |---|---|
-| 实测版本 | DSH 桌面端 **0.3.0-rc.3**（插件 0.4.0，2026-12-17）：typecheck、33 个测试文件 / 323 个测试、build、smoke 全绿；重启后插件宿主 `fiberPhase: active`，设置页渲染、占位符按光标插入/选区替换/二次确认、模板保存删除，以及测试通知写入 Windows 通知库均已实机核对（[验收记录](docs/acceptance/2026-12-17-dsh-0.3.0-rc.3-compat.md)）。无焦点真实回合结束的端到端上次在 0.2.2-rc.3 验证（[证据](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)） |
+| 实测版本 | DSH 桌面端 **0.3.0-rc.4**（插件 0.4.1，2026-12-19）：typecheck、33 个测试文件 / 325 个测试、build、smoke 全绿；重启并启用后插件宿主 `fiberPhase: active`，通知设置页恢复显示，自定义音效说明移到自定义音效折叠下，浅色主题下拉选中项底色可见，测试通知写入 Windows 通知库均已实机核对（[验收记录](docs/acceptance/2026-12-19-dsh-0.3.0-rc.4-compat.md)）。无焦点真实回合结束的端到端上次在 0.2.2-rc.3 验证（[证据](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)） |
 | 声明范围 | 顶层 `engines.dsh` 的 `^0.3.0-rc.1`。加载器会放行整条 0.3 线（含预发布）；上表是当前版本的实机验证基线，更早记录见 `docs/acceptance/`；0.2.x 不在范围内 |
 | 平台 | 仅 Windows 桌面端 profile；web profile 没有 Toast 通道，未验证 |
 
 兼容声明只写在顶层 `engines.dsh`（加载器优先读这个字段），`peerDependencies` 里镜像同一区间。嵌套的 `dsh.engines` 宿主不读，0.2.x 就写在那里，所以 0.3.0 直接跳过了插件。运行时不在范围内时可以显式豁免：
 
 ```powershell
-dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.4.0 --dsh-version <你的版本> --accept-risk
+dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.4.1 --dsh-version <你的版本> --accept-risk
 ```
 
 ## 工作原理

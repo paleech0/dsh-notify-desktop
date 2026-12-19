@@ -26,7 +26,7 @@ export declare const zh: {
     readonly 'settings.mode.sound': "仅提示音";
     readonly 'settings.mode.soundDesc': "只播该情况所选音效，不弹窗。";
     readonly 'settings.customize.title': "通知自定义";
-    readonly 'settings.customize.desc': "给每个已勾选的情况分别挑选音效和弹窗文本；点「预览效果」马上看/听。没勾的情况不会出现在这里，新增情况请在上面的「选择接收以下哪种情况的通知」里勾选。音效来自内置列表，或下方「自定义音效」里导入的文件；删除某个文件时，用到它的情况会自动改为默认音效。";
+    readonly 'settings.customize.desc': "给每个已勾选的情况分别挑选音效和弹窗文本；点「预览效果」马上看/听。没勾的情况不会出现在这里，新增情况请在上面的「选择接收以下哪种情况的通知」里勾选。";
     readonly 'settings.scenario.sound': "音效";
     readonly 'settings.scenario.text': "文本";
     readonly 'settings.scenario.preview': "预览效果";
@@ -65,6 +65,7 @@ export declare const zh: {
     readonly 'settings.text.missing': "这套文本已被删除，暂用默认文本";
     readonly 'settings.text.pickerLabel': "选择弹窗文本";
     readonly 'settings.soundLibrary.title': "自定义音效";
+    readonly 'settings.soundLibrary.hint': "音效来自内置列表，或「自定义音效」里导入的文件；删除某个文件时，用到它的情况会自动改为默认音效。";
     readonly 'settings.soundLibrary.count': "{count} 个文件";
     readonly 'settings.soundLibrary.empty': "还没有自定义音效";
     readonly 'settings.soundLibrary.add': "添加音效…";
@@ -296,6 +297,7 @@ export declare const en: {
     'settings.text.missing': string;
     'settings.text.pickerLabel': string;
     'settings.soundLibrary.title': string;
+    'settings.soundLibrary.hint': string;
     'settings.soundLibrary.count': string;
     'settings.soundLibrary.empty': string;
     'settings.soundLibrary.add': string;
