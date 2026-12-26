@@ -4,6 +4,16 @@ All notable changes to this plugin are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- Add a Windows click handler for minimized and obscured DSH windows (#8). Use the original protocol when the per-user association cannot be verified. See the [Windows test results](docs/acceptance/2026-12-26-dsh-0.4.0-alpha.2-compat.md).
+- Request foreground activation before changing window order so a failed positioning call cannot skip activation. Wait briefly for the window to respond.
+- Verify the desktop process using a native Windows query handle during registration and activation. Add a read-only `--probe` and host diagnostics for registration failures.
+- Have the host register the per-user protocol with Windows reg.exe after ownership checks. Verify the effective association before using it in notifications.
+- Allow DSH Desktop 0.4.0-alpha.2 while retaining the existing 0.3 range.
+- Stop the 2 s question poll from renewing the 5 s focus grace while the window is focused, so a quick turn finishing right after minimizing notifies as intended.
+- Restore a minimized DSH window by posting `WM_SYSCOMMAND` / `SC_RESTORE` before falling back to `ShowWindowAsync`, and wait longer for cross-thread foreground completion. This fixes flaky notification clicks that left the window minimized while its handle was already foreground.
+
 ## [0.4.1] - 2026-12-19
 
 ### Changed

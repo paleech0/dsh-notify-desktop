@@ -130,12 +130,20 @@ The test notification and Preview are different things: the test button in card 
 
 The wording is stored in `%LOCALAPPDATA%\dsh-notify\templates\templates.json` (under the same `dsh-notify` folder as the custom sounds), grouped by situation; writes go through a temp file plus a rename, and a corrupt file reads as an empty library. The settings store only the chosen id, and a deleted template falls back to the default text. Restart the app after editing this file by hand — the client loads it once at start-up.
 
+## Clicking a notification
+
+On Windows, the bundled .NET Framework helper `lib/dsh-notify-activate.exe` checks process identity and protocol ownership. The plugin host calls the system `reg.exe` to register `HKCU\Software\Classes\dsh-notify-desktop` for the current user. The registration stores local executable paths and the desktop process identity. No resident helper is needed. New native toasts use `dsh-notify-desktop://activate` only after verification. The sticky reminder's Dismiss action stays with Windows.
+
+The debug field `activation` reads `ready` when registration succeeds. If the route returns 401, check the host console for `[dsh-notify] activation`. The read-only `--probe "<desktop executable>" <main PID>` command on the helper checks process identity only. Use `--verify` with the same arguments to check the active association. Other states use `dsh://open`. Tray, ambiguous-window and failed activation cases also fall back to that protocol. Windows can deny focus. New user input during restoration cancels retries.
+
+Set `DSH_NOTIFY_ACTIVATION=off` before starting DSH to opt out. An explicit `DSH_NOTIFY_AUMID` list excluding the plugin identity also skips registration. Opting out leaves the existing association intact. **Before uninstalling**, exit DSH and run `Start-Process -FilePath .\lib\dsh-notify-activate.exe -ArgumentList '--unregister' -WindowStyle Hidden -Wait -PassThru` in the plugin directory. Exit code 0 means removed or already absent. The helper preserves modified registrations and registrations from other locations. Previously sent notifications may stop opening DSH after removal.
+
 ## Compatibility
 
 | | |
 |---|---|
-| Verified on | DSH desktop **0.3.0-rc.4** (plugin 0.4.1, 2026-12-19): typecheck, 33 test files / 325 tests, build and smoke are green; after a restart and re-enable the host plugin is `fiberPhase: active`, the Notifications settings page renders, the Custom sounds note sits with its header, the light-theme picker selected fill is visible, and the test notification reached the Windows notification database ([acceptance](docs/acceptance/2026-12-19-dsh-0.3.0-rc.4-compat.md)). The real unfocused turn-end end-to-end was last verified on 0.2.2-rc.3 ([evidence](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)) |
-| Declared range | `^0.3.0-rc.1` in the top-level `engines.dsh`. The loader accepts the whole 0.3 line, prereleases included; the row above is the live baseline for this release, earlier records are in `docs/acceptance/`; 0.2.x is outside the range |
+| Verified on | DSH desktop **0.4.0-alpha.2** (unreleased dev build on plugin 0.4.1, 2026-12-26): typecheck, 34 test files / 338 tests, build and smoke are green; the linked dev build loaded with `fiberPhase: active` and no version exemption; settings, real completed-turn notifications (including custom text placeholders and the notify-only toast / sound-only no-toast paths), live focus gating, and minimized-window notification-click restore were verified ([acceptance](docs/acceptance/2026-12-26-dsh-0.4.0-alpha.2-compat.md)). DSH desktop 0.3.0-rc.4 remains the last published baseline ([evidence](docs/acceptance/2026-12-19-dsh-0.3.0-rc.4-compat.md)) |
+| Declared range | Retains `^0.3.0-rc.1` and adds exactly `0.4.0-alpha.2`. Alpha testing confirmed loading, notification delivery, protocol registration, focus gating, and minimized-window click activation; see the [live record](docs/acceptance/2026-12-26-dsh-0.4.0-alpha.2-compat.md). |
 | Platform | Windows desktop profile only; the web profile has no toast channel and is untested |
 
 The compatibility claim lives in the top-level `engines.dsh` (the field the loader reads first) and is mirrored in `peerDependencies`. The loader ignores a nested `dsh.engines`, which is where 0.2.x declared the range, so 0.3.0 skipped the bundle. On another runtime, grant an exemption:

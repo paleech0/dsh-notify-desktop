@@ -546,6 +546,30 @@ describe('viewed-session modes and temporary exemptions', () => {
     h.dispose()
   })
 
+  it('does not let the 2s question poll renew the 5s focus grace after the window loses focus', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(1_000_000)
+      seedSettings({ viewedSessionMode: 'background' })
+      const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+      const h = mount()
+      window.dispatchEvent(new Event('focus'))
+      h.publish([{ id: 'A', viewed: true, projection: proj({ turn: 0 }) }])
+      // While the window is genuinely focused, the question poll runs every 2 s.
+      vi.advanceTimersByTime(10_000)
+      hasFocus.mockReturnValue(false)
+      window.dispatchEvent(new Event('blur'))
+      await Promise.resolve()
+      await Promise.resolve()
+      h.publish([{ id: 'A', viewed: true, projection: proj({ turn: 1, reason: 'completed' }) }])
+      // The focus event was 10 s ago: the poll must not keep extending its grace.
+      expect(h.toast).toHaveBeenCalledTimes(1)
+      h.dispose()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('never mode mutes the viewed session in the background too; always mode notifies it while focused', () => {
     seedSettings({ viewedSessionMode: 'never' })
     const never = mount()

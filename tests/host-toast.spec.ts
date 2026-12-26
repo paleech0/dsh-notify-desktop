@@ -91,6 +91,15 @@ describe('host toast identity resolution', () => {
     expect(xml).not.toContain('<actions>')
   })
 
+  it('uses the verified handler for ordinary and sticky bodies only', () => {
+    for (const sticky of [undefined, { dismissLabel: '关闭' }]) {
+      const xml = buildToastXml('test', '', '', sticky, true)
+      expect(xml).toContain('activationType="protocol" launch="dsh-notify-desktop://activate"')
+      if (sticky) expect(xml).toContain('activationType="system" arguments="dismiss"')
+      expect(buildToastXml('test', '', '', sticky, false)).toContain('launch="dsh://open"')
+    }
+  })
+
   it('makes a sticky toast a reminder-scenario toast with a dismiss button', () => {
     const xml = buildToastXml('超时催办', '正文', '<audio silent="true"/>', { dismissLabel: '知道了' })
     // Measured: without scenario + a background/system action Windows shows an

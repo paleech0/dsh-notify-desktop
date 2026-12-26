@@ -17,9 +17,18 @@
  */
 import { execFileSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { rolldown } from 'rolldown'
 
 mkdirSync('lib', { recursive: true })
+
+// Build a no-console URI handler with the Windows inbox Framework compiler.
+// Never execute the helper at build time. Release builds run on Windows.
+if (process.platform === 'win32') {
+  const compiler = join(process.env.SystemRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe')
+  execFileSync(compiler, ['/nologo', '/target:winexe', '/platform:anycpu', '/optimize+',
+    '/out:' + join('lib', 'dsh-notify-activate.exe'), join('src', 'Activation.cs')], { stdio: 'inherit', windowsHide: true })
+}
 
 const clientExternal = [
   '@deepseek-ai/*',

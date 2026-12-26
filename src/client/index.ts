@@ -809,8 +809,12 @@ export function apply(ctx: ClientContext): void {
     if (typeof document === 'undefined' || !document.hasFocus()) {
       refreshHostFocus()
     } else {
+      // Do not renew lastFocusAt from this 2 s poll. Doing so kept the 5 s
+      // grace alive as long as the window stayed focused, which suppressed
+      // turn-end notices for seconds after minimizing. Only a real window
+      // focus event starts the grace; hostFocused covers a document blur
+      // caused by switching views inside the still-foreground window.
       hostFocused = false
-      lastFocusAt = Date.now()
     }
     const fetchImpl = globalThis.fetch
     if (fetchImpl === undefined) return

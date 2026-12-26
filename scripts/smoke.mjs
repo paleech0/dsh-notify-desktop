@@ -7,12 +7,29 @@
  */
 import { readFileSync } from 'node:fs'
 import { builtinModules } from 'node:module'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
 const client = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
 const host = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
+const helperPath = fileURLToPath(new URL('../lib/dsh-notify-activate.exe', import.meta.url))
+const helper = readFileSync(helperPath)
+
+// Exercise cross-process lookup in the built executable. --probe never
+// registers a scheme, launches DSH or interacts with a desktop window.
+function probeParent(path, pid) {
+  return spawnSync(helperPath, ['--probe', path, String(pid)], { windowsHide: true, timeout: 4000 }).status
+}
 
 /** What the release notes promise, as a fact about the shipped bytes. */
 const checks = [
+  ...(process.platform === 'win32' ? [
+    ['helper: identifies its real Node parent', probeParent(process.execPath, process.pid) === 0],
+    ['helper: rejects mismatched image', probeParent(process.execPath + '.wrong', process.pid) === 13],
+    ['helper: rejects invalid PID', probeParent(process.execPath, 0) === 10],
+  ] : []),
+  ['host: ships Windows click handler and both protocols', helper.toString('ascii', 0, 2) === 'MZ'
+    && host.includes('dsh-notify-activate.exe') && host.includes('dsh-notify-desktop://activate') && host.includes('dsh://open')],
   ['client: empty custom-sound copy', client.includes('展开下方的 自定义音效 以添加音效')],
   ['client: author sounds in English', client.includes('Task completed') && client.includes('Task failed')],
   ['client: author sounds in Chinese', client.includes('任务正常结束')],

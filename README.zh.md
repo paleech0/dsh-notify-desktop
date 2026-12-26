@@ -128,12 +128,20 @@ scoop install ffmpeg           # 已装 Scoop
 
 文本存在 `%LOCALAPPDATA%\dsh-notify\templates\templates.json`（和自定义音效同一个 `dsh-notify` 目录），按情况分组，写入走临时文件 + rename，文件损坏时按空库处理。设置里只存当前用哪套的 id，模板被删就回退到默认文本。手动改这个文件后要重启桌面端才会重新读取。
 
+## 点击通知与回退
+
+在 Windows 桌面端，启动时由 `lib/dsh-notify-activate.exe` 检查桌面进程与协议归属，再由插件宿主直接调用系统 `reg.exe` 登记当前用户的 `HKCU\Software\Classes\dsh-notify-desktop`。辅助程序由 `src/Activation.cs` 构建，使用系统 .NET Framework，无需常驻。注册信息包含程序路径及 DSH 进程标识。只有通过关联校验后发出的新通知才使用 `dsh-notify-desktop://activate`。仅点击正文会请求唤起，常驻提醒的关闭按钮仍由系统处理。
+
+诊断接口的 `activation` 为 `ready` 表示协议已就绪。若接口返回 401，可在宿主控制台搜索 `[dsh-notify] activation`，或使用[只读探针](docs/acceptance/2026-12-26-dsh-0.4.0-alpha.2-compat.md#4-read-only-probe)排查父进程识别（`--probe`）及实际关联（`--verify`）。其余状态均沿用 `dsh://open`。遇到托盘隐藏、窗口不确定或激活失败也会尝试原协议。Windows 可能拒绝前台请求，用户在恢复期间产生新输入会取消重试。不会自动跳会话。
+
+如需停用增强唤醒，启动 DSH 前设置环境变量 `DSH_NOTIFY_ACTIVATION=off`。自定义 `DSH_NOTIFY_AUMID` 排除插件身份时也跳过协议注册。停用不会注销旧协议。**卸载前**退出 DSH，在插件目录运行 `Start-Process -FilePath .\lib\dsh-notify-activate.exe -ArgumentList '--unregister' -WindowStyle Hidden -Wait -PassThru`，退出码 0 表示注销成功或本来就没有该项。命令会保留其他位置或已被改动的注册。注销后旧通知可能无法唤起。
+
 ## 兼容性
 
 | | |
 |---|---|
-| 实测版本 | DSH 桌面端 **0.3.0-rc.4**（插件 0.4.1，2026-12-19）：typecheck、33 个测试文件 / 325 个测试、build、smoke 全绿；重启并启用后插件宿主 `fiberPhase: active`，通知设置页恢复显示，自定义音效说明移到自定义音效折叠下，浅色主题下拉选中项底色可见，测试通知写入 Windows 通知库均已实机核对（[验收记录](docs/acceptance/2026-12-19-dsh-0.3.0-rc.4-compat.md)）。无焦点真实回合结束的端到端上次在 0.2.2-rc.3 验证（[证据](docs/acceptance/2026-11-14-dsh-0.2.2-rc.3-compat.md)） |
-| 声明范围 | 顶层 `engines.dsh` 的 `^0.3.0-rc.1`。加载器会放行整条 0.3 线（含预发布）；上表是当前版本的实机验证基线，更早记录见 `docs/acceptance/`；0.2.x 不在范围内 |
+| 实测版本 | DSH 桌面端 **0.4.0-alpha.2**（未发版开发构建，基于插件 0.4.1，2026-12-26）：typecheck、34 个测试文件 / 338 个测试、build、smoke 全绿；无需版本豁免，从 link 的开发副本加载后 `fiberPhase: active`；设置页、真实完成回合通知（含自定义文本占位符，以及「仅通知」仍弹窗、「仅提示音」不新增 Toast）、焦点判定和最小化后点击通知恢复窗口均已实机核对（[验收记录](docs/acceptance/2026-12-26-dsh-0.4.0-alpha.2-compat.md)）。0.3.0-rc.4 仍是最近一个已发布基线（[证据](docs/acceptance/2026-12-19-dsh-0.3.0-rc.4-compat.md)） |
+| 声明范围 | 保留 `^0.3.0-rc.1`，另放行 `0.4.0-alpha.2`。该 Alpha 已实测加载、通知发送、协议注册、焦点判定和最小化后的点击唤起，详见[实机验证记录](docs/acceptance/2026-12-26-dsh-0.4.0-alpha.2-compat.md)。 |
 | 平台 | 仅 Windows 桌面端 profile；web profile 没有 Toast 通道，未验证 |
 
 兼容声明只写在顶层 `engines.dsh`（加载器优先读这个字段），`peerDependencies` 里镜像同一区间。嵌套的 `dsh.engines` 宿主不读，0.2.x 就写在那里，所以 0.3.0 直接跳过了插件。运行时不在范围内时可以显式豁免：

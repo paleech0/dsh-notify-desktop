@@ -5,7 +5,7 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "dsh": "^0.3.0-rc.1"
+    "dsh": "^0.3.0-rc.1 || 0.4.0-alpha.2"
   },
   "keywords": [
     "dsh",
@@ -75,7 +75,7 @@
     "patch:vite": "node scripts/patch-vite-sandbox.mjs"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh": "^0.3.0-rc.1 || 0.4.0-alpha.2",
     "react": "^19.3.1"
   },
   "peerDependenciesMeta": {

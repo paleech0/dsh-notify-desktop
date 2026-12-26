@@ -1,12 +1,9 @@
 /**
  * dsh-notify-desktop host half.
  *
- * Two effects, both additive:
- *  1. the `notify` session projection (the seam delivers it to every browser
- *     client for every session — no harness change);
- *  2. one tiny same-origin route the client calls when the user clicks a toast:
- *     it re-focuses the DSH window through the app's own `dsh://open` protocol
- *     handler (the renderer has no API to raise its own window).
+ * Owns the notify projection, question observer and same-origin routes.
+ * Windows handles native clicks via a verified per-user protocol, falling
+ * back to dsh://open. Only the renderer fallback calls the focus route.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -41,6 +38,7 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import { AUMID_OVERRIDE_ENV, REGISTERED_IDENTITY_ID, aumidCandidates, parseAumidLine, shouldRegisterIdentity } from './aumid.ts'
 import { REG_EXE, ensureToastIdentity, installedIdentityIcon, type IdentityState } from './identity.ts'
 import { notifyProjection } from './projection.ts'
+import { registerActivation, shouldRegisterActivation, type ActivationStatus } from './activation.ts'
 
 /** Cordis plugin name (the Loader entry and the client bundle id). */
 export const name = 'dsh-notify-desktop'
@@ -1106,6 +1104,7 @@ function trackSoundPlayer(child: ChildProcess): void {
  * @param body - toast body, already reduced to one line.
  * @param audio - the `<audio>` element chosen for this toast.
  * @param sticky - the dismiss-button label when the toast must stay on screen.
+ * @param enhanced - true only after the plugin protocol was verified.
  * @returns the complete toast XML.
  */
 export function buildToastXml(
@@ -1113,15 +1112,15 @@ export function buildToastXml(
   body: string,
   audio: string,
   sticky?: { readonly dismissLabel: string },
+  enhanced = false,
 ): string {
   // A sticky toast is a Windows "reminder" scenario toast: it stays on screen
   // until the user dismisses it. Measured on this machine: the scenario is
   // silently ignored unless the toast also carries a background/system action,
   // so the dismiss button is load-bearing, not decoration. `system` needs no
   // COM activator registered for the app's identity, which a plugin cannot do.
-  const head = sticky === undefined
-    ? '<toast activationType="protocol" launch="dsh://open">'
-    : '<toast scenario="reminder" activationType="protocol" launch="dsh://open">'
+  const launch = enhanced ? 'dsh-notify-desktop://activate' : 'dsh://open'
+  const head = '<toast' + (sticky ? ' scenario="reminder"' : '') + ' activationType="protocol" launch="' + launch + '">'
   const actions = sticky === undefined
     ? ''
     : '<actions><action content="' + xmlEscape(sticky.dismissLabel.slice(0, 40))
@@ -1134,13 +1133,13 @@ export function buildToastXml(
 
 /** What this boot's toast identity pass did, for the diagnostics route. */
 let identityState: IdentityState | undefined
+let activationStatus: ActivationStatus = 'disabled'
 
 /**
  * Raise a Windows toast from the host process.
  *
- * The shell hands the click back through the app's own protocol handler
- * (`dsh://open`), which restores and focuses the window — the same path the
- * tray icon uses. The XML travels in an environment variable so no quoting
+ * The shell routes clicks to the verified helper or the original dsh://open
+ * protocol. The XML travels in an environment variable so no quoting
  * ever reaches PowerShell's parser.
  * @param title - toast headline.
  * @param body - toast body (single line).
@@ -1162,7 +1161,7 @@ function showHostToast(
   const wavCache = chosen.wav === undefined || chosen.wav.toLowerCase().endsWith('.wav')
     ? ''
     : wavCachePath(chosen.wav)
-  const xml = buildToastXml(title, body, audio, sticky)
+  const xml = buildToastXml(title, body, audio, sticky, activationStatus === 'ready')
   const candidates = aumidCandidates(process.env[AUMID_OVERRIDE_ENV])
   const script = [...TOAST_SCRIPT_LINES, ...MEDIA_SCRIPT_LINES].join('; ')
   try {
@@ -1511,6 +1510,7 @@ function handleDebug(
     // What the identity registration did this boot. Deliberately no icon path:
     // the state reports presence only, so no install/user path is exposed.
     report['identity'] = identityState ?? null
+    report['activation'] = activationStatus
     // Sound plumbing: without ffmpeg a non-wav custom sound has no way to play,
     // and this is the only place that fact is visible.
     report['media'] = {
@@ -1552,6 +1552,25 @@ export async function apply(ctx: Context, options: HostApplyOptions = {}): Promi
   // disposed. An explicit DSH_NOTIFY_AUMID list that omits our id is an opt-out
   // and skips the HKCU write entirely.
   const registerIdentity = options.registerIdentity ?? process.env['NODE_ENV'] !== 'test'
+  activationStatus = 'disabled'
+  if (process.platform === 'win32' && shouldRegisterActivation(process.env, registerIdentity)) {
+    ctx.effect(() => {
+      const controller = new AbortController()
+      activationStatus = 'pending'
+      let reason = ''
+      console.info('[dsh-notify] activation pending')
+      void registerActivation(controller.signal, process.execPath, undefined, detail => { reason = detail }).then(status => {
+        if (controller.signal.aborted) return
+        activationStatus = status
+        const message = 'activation ' + status + (reason ? ' ' + reason : '')
+        note(message)
+        console.info('[dsh-notify] ' + message)
+      })
+      return () => { controller.abort() }
+    }, 'dsh-notify-desktop: click activation')
+  } else if (registerIdentity) {
+    console.info('[dsh-notify] activation disabled')
+  }
   if (registerIdentity && shouldRegisterIdentity(process.env[AUMID_OVERRIDE_ENV])) {
     ctx.effect(() => {
       const controller = new AbortController()

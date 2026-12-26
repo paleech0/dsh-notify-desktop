@@ -132,11 +132,12 @@ export declare const MEDIA_SCRIPT_LINES: readonly string[];
  * @param body - toast body, already reduced to one line.
  * @param audio - the `<audio>` element chosen for this toast.
  * @param sticky - the dismiss-button label when the toast must stay on screen.
+ * @param enhanced - true only after the plugin protocol was verified.
  * @returns the complete toast XML.
  */
 export declare function buildToastXml(title: string, body: string, audio: string, sticky?: {
     readonly dismissLabel: string;
-}): string;
+}, enhanced?: boolean): string;
 /** Host-only options; normal host load calls apply(ctx) with the defaults. */
 export interface HostApplyOptions {
     /** Set false in unit tests so apply never touches the real HKCU registry. */
