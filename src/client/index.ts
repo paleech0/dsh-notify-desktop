@@ -26,13 +26,13 @@ import {
   decideNotification,
   isSoundOnly,
   rememberDecision,
+  type NotifyDecision,
   scenarioEnabled,
-  scenarioOfPending,
-  scenarioOfReason,
   scenarioSound,
   viewedSessionSuppressed,
 } from './decision.ts'
-import { NS, en, fmt, zh } from './locales.ts'
+import { NS, en, zh } from './locales.ts'
+import { fallbackBody } from './scenario-config.ts'
 import { createTranslator, resolveLanguage, type ResolvedLanguage } from './language.ts'
 import { activateSession, focusWindowRequest } from './navigate.ts'
 import {
@@ -218,6 +218,8 @@ export function apply(ctx: ClientContext): void {
     }
   }
   const recent = new Map<string, number>()
+  // A regular 3 s cleanup must not evict 5 s cross-source question matches.
+  const recentQuestions = new Map<string, number>()
   /** Cached picker model; rebuilt only when the session or workspace snapshot changes. */
   let cachedChoicesList: unknown
   let cachedChoicesWorkspaces: unknown
@@ -330,46 +332,52 @@ export function apply(ctx: ClientContext): void {
    * one when the choice is `default` or the saved template vanished.
    * @param scenario - the situation being announced.
    * @param parts - the live placeholder values.
-   * @param fallbackBody - the line used when the body has no content at all.
    * @returns the title and body to hand to the toast layer.
    */
   const textFor = (
     scenario: NotifyScenario,
     parts: TemplateParts,
-    fallbackBody: string,
   ): { title: string; body: string } => {
-    const choice = store.getSnapshot().texts[scenario]
+    const settings = store.getSnapshot()
+    const choice = settings.texts[scenario]
     const template = choice === DEFAULT_TEXT_CHOICE ? undefined : templateOf(texts.getSnapshot(), scenario, choice)
     if (choice !== DEFAULT_TEXT_CHOICE && template === undefined) {
       report('text template missing: ' + scenario + ' ' + choice + ' -> default')
     }
     return {
-      title: renderTitle(template === undefined ? DEFAULT_TITLE_TEMPLATE : template.title, parts),
-      body: renderBody(template === undefined ? DEFAULT_BODY_TEMPLATE : template.body, parts, fallbackBody),
+      title: renderTitle(template?.title ?? DEFAULT_TITLE_TEMPLATE, parts),
+      body: renderBody(template?.body ?? DEFAULT_BODY_TEMPLATE, parts, fallbackBody(scenario, t, settings.remindAfterMinutes)),
     }
   }
 
-  /**
-   * The body fallback of one situation's built-in wording: the line shown when
-   * a template's `{内容}` has nothing to fill in.
-   * @param scenario - the situation.
-   * @returns the fallback line.
-   */
-  const fallbackBodyOf = (scenario: NotifyScenario): string => {
-    switch (scenario) {
-      case 'completed':
-      case 'error':
-      case 'aborted':
-      case 'blocked':
-      case 'max-tokens':
-        return t('notify.emptyBody')
-      case 'approval':
-      case 'question':
-      case 'plan-review':
-        return t('notify.pendingBody')
-      case 'reminder':
-        return fmt(t('notify.reminderBody'), { minutes: String(store.getSnapshot().remindAfterMinutes) })
+  // Decisions and wait bookkeeping stay in the callers. Sound-only delivery
+  // skips session lookup, summary formatting and template rendering.
+  const deliver = (
+    settings: NotifySettings,
+    { scenario, sound }: Pick<NotifyDecision, 'scenario' | 'sound'>,
+    notice: {
+      sessionId: string
+      row?: SessionRowOrigin
+      body: string
+      tag: string
+      onClick: () => void
+      sticky?: boolean
+    },
+  ): void => {
+    if (isSoundOnly(settings)) {
+      playSoundOnly(sound)
+      return
     }
+    const minutes = scenario === 'reminder' ? String(settings.remindAfterMinutes) : undefined
+    const parts = noticeParts(notice.sessionId, notice.row, scenario, plainSummary(notice.body), minutes)
+    showToast({
+      ...textFor(scenario, parts),
+      tag: notice.tag,
+      sound,
+      onClick: notice.onClick,
+      ...(notice.sticky === undefined ? {} : { sticky: notice.sticky }),
+      ...(notice.sticky ? { dismissLabel: t('notify.dismiss') } : {}),
+    })
   }
 
   /**
@@ -471,7 +479,7 @@ export function apply(ctx: ClientContext): void {
       && (projected || ask.sessionId === '' || ask.requestId.startsWith('q:'))
     const shared = askKey(ask.summary)
     const twin = (projected ? 'host:' : 'projection:') + shared
-    if (fallback && recentlyKeyed(recent, twin, now, ASK_TWIN_MS)) {
+    if (fallback && recentlyKeyed(recentQuestions, twin, now, ASK_TWIN_MS)) {
       report('pending ' + where + ' twin of the other source -> suppressed')
       return
     }
@@ -511,31 +519,15 @@ export function apply(ctx: ClientContext): void {
       : isSoundOnly(settings) ? 'sound-only' : 'toast'
     report('pending ' + where + ' focused=' + String(focused) + ' -> ' + delivery)
     if (decision === null) return
-    const scenario = scenarioOfPending(ask.kind)
-    const parts = noticeParts(ask.sessionId, undefined, scenario, plainSummary(ask.summary))
-    if (isSoundOnly(settings)) {
-      // The sound-only mode never raises anything: the decision's sound goes to
-      // the host's sound-only route and the ask stays invisible.
-      playSoundOnly(decision.sound)
-    } else {
-      const text = textFor(scenario, parts, fallbackBodyOf(scenario))
-      showToast({
-        title: text.title,
-        body: text.body,
-        tag: pendingTag(ask.sessionId, ask.requestId),
-        sound: decision.sound,
-        // A sessionless ask can still raise the window, just not jump.
-        onClick: ask.sessionId === ''
-          ? () => {
-            void focusWindowRequest()
-          }
-          : () => {
-            activate(ask.sessionId)
-          },
-      })
-    }
-    rememberDecision(recent, ask.sessionId + ':request:' + ask.requestId, now)
-    if (fallback) rememberDecision(recent, (projected ? 'projection:' : 'host:') + shared, now, ASK_TWIN_MS)
+    deliver(settings, decision, {
+      sessionId: ask.sessionId,
+      body: ask.summary,
+      tag: pendingTag(ask.sessionId, ask.requestId),
+      // A sessionless ask can raise the window without selecting a session.
+      onClick: ask.sessionId === '' ? () => void focusWindowRequest() : () => activate(ask.sessionId),
+    })
+    rememberDecision(recent, decision.dedupeKey, now)
+    if (fallback) rememberDecision(recentQuestions, (projected ? 'projection:' : 'host:') + shared, now, ASK_TWIN_MS)
   }
 
   /**
@@ -633,17 +625,11 @@ export function apply(ctx: ClientContext): void {
       if (advanced.fresh && projection !== undefined && turnIsFresh) {
         const reason = asReason(projection.reason)
         const dedupeKey = id + ':turn:' + String(projection.turn)
-        // The turn-level decision gets the mapped reason and the session's
-        // origin/viewed/exemption state from the surrounding scope.
-        const trigger = {
-          kind: 'turn' as const,
-          reason: reason as NonNullable<typeof reason>,
-        }
         const decision = reason === undefined
           ? null
           : decideNotification({
             settings,
-            trigger,
+            trigger: { kind: 'turn', reason },
             sessionId: id,
             ...(sessionOrigin === undefined ? {} : { sessionOrigin }),
             viewedSessionIds: viewed,
@@ -661,24 +647,15 @@ export function apply(ctx: ClientContext): void {
           : isSoundOnly(settings) ? 'sound-only' : 'toast'
         report('turn ' + String(projection.turn) + ' reason=' + String(reason)
           + ' focused=' + String(focused) + ' -> ' + delivery)
-        if (decision !== null && reason !== undefined) {
-          const scenario = scenarioOfReason(reason)
-          const parts = noticeParts(id, summary as unknown as SessionRowOrigin, scenario, plainSummary(projection.body))
-          if (isSoundOnly(settings)) {
-            playSoundOnly(decision.sound)
-          } else {
-            const text = textFor(scenario, parts, fallbackBodyOf(scenario))
-            showToast({
-              title: text.title,
-              body: text.body,
-              tag: notificationTag(id, projection.turn),
-              sound: decision.sound,
-              onClick: () => {
-                activate(id)
-              },
-            })
-          }
-          rememberDecision(recent, dedupeKey, now)
+        if (decision !== null) {
+          deliver(settings, decision, {
+            sessionId: id,
+            row: summary as unknown as SessionRowOrigin,
+            body: projection.body,
+            tag: notificationTag(id, projection.turn),
+            onClick: () => activate(id),
+          })
+          rememberDecision(recent, decision.dedupeKey, now)
         }
       }
       // Exemption rounds count finished turns, not delivered toasts: consume for
@@ -885,11 +862,9 @@ export function apply(ctx: ClientContext): void {
     const now = Date.now()
     const focused = isFocused()
     const viewed = viewedSessionIdsOf(sessions.list.getSnapshot() as unknown as { byId: Readonly<Record<string, unknown>> })
-    const minutes = String(settings.remindAfterMinutes)
     for (const due of dueReminders([...waits.values()], settings, now)) {
       const wait = waits.get(due.key)
       if (wait === undefined) continue
-      if (wait.reminded && settings.reminderMode !== 'repeat') continue
       // A child switched to `silent` after its wait was tracked is muted; a
       // foreground-gated or always-muted viewed session keeps its reminder
       // unconsumed until it can actually be delivered.
@@ -905,26 +880,14 @@ export function apply(ctx: ClientContext): void {
       )
       if (!desktopFires) continue
       waits.set(due.key, { ...wait, reminded: true, lastRemindedAt: now })
-      const parts = noticeParts(due.sessionId, undefined, 'reminder', plainSummary(wait.summary), minutes)
-      const sound = scenarioSound(settings, 'reminder')
-      if (isSoundOnly(settings)) {
-        playSoundOnly(sound)
-        continue
-      }
-      const text = textFor('reminder', parts, fallbackBodyOf('reminder'))
-      // The sticky mode is only worth its extra plumbing on the first reminder:
-      // a toast that never leaves the screen must not be raised twice.
+      // Use the pre-update wait to decide whether this is the first reminder.
       const sticky = settings.reminderMode === 'sticky' && !wait.reminded
-      showToast({
-        title: text.title,
-        body: text.body,
+      deliver(settings, { scenario: 'reminder', sound: scenarioSound(settings, 'reminder') }, {
+        sessionId: due.sessionId,
+        body: wait.summary,
         tag: reminderTag(due.sessionId, due.requestId) + (sticky ? '-s' : ''),
-        sound,
         sticky,
-        ...(sticky ? { dismissLabel: t('notify.dismiss') } : {}),
-        onClick: () => {
-          activate(due.sessionId)
-        },
+        onClick: () => activate(due.sessionId),
       })
     }
   }
@@ -983,7 +946,7 @@ export function apply(ctx: ClientContext): void {
       return
     }
     const parts = previewParts(scenario)
-    const text = textFor(scenario, parts, fallbackBodyOf(scenario))
+    const text = textFor(scenario, parts)
     report('preview ' + scenario + ' mode=' + settings.mode + ' sound=' + sound)
     previewToast({
       title: text.title,

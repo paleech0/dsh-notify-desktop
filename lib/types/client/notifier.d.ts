@@ -5,8 +5,8 @@
  */
 import type { SoundId } from '../types.ts';
 import type { SoundLibrary } from '../types.ts';
-import type { NotifyReason, PendingKind } from '../types.ts';
 import type { NotifyScenario } from '../scenarios.ts';
+import { SCENARIOS } from './scenario-config.ts';
 /**
  * Send one diagnostics line to the host's report route. The desktop shell
  * cannot show a plugin's renderer console to anyone without DevTools open, so
@@ -15,18 +15,7 @@ import type { NotifyScenario } from '../scenarios.ts';
  * @param line - the line to report.
  */
 export declare function report(line: string): void;
-/**
- * The dictionary keys this feature can render as a status.
- *
- * Only the short form exists: the toast title is composed from the workspace
- * name plus one of these, so the older "DSH 任务完成"-style full titles are gone.
- */
-export type TitleKey = 'notify.shortCompleted' | 'notify.shortError' | 'notify.shortAborted' | 'notify.shortBlocked' | 'notify.shortMaxTokens' | 'notify.shortApproval' | 'notify.shortQuestion' | 'notify.shortPlanReview' | 'notify.shortReminder';
-/** The short status key for one turn-end reason (composed into the title). */
-export declare function shortReasonKey(reason: NotifyReason): TitleKey;
-/** The short status key for one blocking interaction. */
-export declare function shortPendingKey(kind: PendingKind): TitleKey;
-/** The short status key for one situation (composed into the title, and the preview). */
+export type TitleKey = (typeof SCENARIOS)[NotifyScenario]['title'];
 export declare function shortScenarioKey(scenario: NotifyScenario): TitleKey;
 /**
  * The grouping tag. Turn- and request-scoped rather than session-scoped: the
@@ -72,11 +61,6 @@ export interface ToastRequest {
     /** The dismiss button's label when {@link sticky} is set. */
     readonly dismissLabel?: string;
 }
-/**
- * Show one toast when the platform allows it.
- * @param request - the toast to show.
- * @returns true when a notification object was constructed.
- */
 /**
  * Ask the host to raise the toast through the shell's Windows channel.
  * @param request - the toast to show.
@@ -166,7 +150,7 @@ export declare function clearSoundCache(): Promise<SoundCacheInfo | null>;
  * mute or not (Chromium's Notification cannot name a Windows sound event), so a
  * preview must take the host path to play the exact sound the user picked.
  * @param request - the toast to show.
- * @returns true when the platform accepted a notification.
+ * @returns true when dispatched to the host or constructed locally.
  */
 export declare function previewToast(request: ToastRequest): boolean;
 export declare function showToast(request: ToastRequest): boolean;

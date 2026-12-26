@@ -4,6 +4,13 @@
 
 Native Windows notifications for the DSH desktop app. When a session finishes, fails, or stops to ask you something, you get a toast with the sound and text chosen for that situation; click it and the DSH window comes back to the front.
 
+## What's new in 0.4.2
+
+A DSH desktop 0.4.0-alpha.2 compatibility and notification reliability release.
+
+- **Faster notification handling.** Notification delivery and per-situation configuration were consolidated, preview toasts try the host channel only once before the renderer fallback, and sound-only notifications skip title/body preparation. Clicking a notification now reliably restores a minimized or obscured DSH window (#8).
+- **DSH desktop 0.4.0-alpha.2 is declared and live-verified.** The top-level `engines.dsh` retains `^0.3.0-rc.1` and adds `0.4.0-alpha.2`; live testing also covered real completed turns, custom-text placeholders, notify-only, sound-only, focus gating and restored minimized-window clicks. See the [acceptance record](docs/acceptance/2026-12-26-dsh-0.4.0-alpha.2-compat.md).
+
 ## What's new in 0.4.0
 
 A custom-text update for DSH desktop 0.3.0-rc.3.
@@ -142,14 +149,14 @@ Set `DSH_NOTIFY_ACTIVATION=off` before starting DSH to opt out. An explicit `DSH
 
 | | |
 |---|---|
-| Verified on | DSH desktop **0.4.0-alpha.2** (unreleased dev build on plugin 0.4.1, 2026-12-26): typecheck, 34 test files / 338 tests, build and smoke are green; the linked dev build loaded with `fiberPhase: active` and no version exemption; settings, real completed-turn notifications (including custom text placeholders and the notify-only toast / sound-only no-toast paths), live focus gating, and minimized-window notification-click restore were verified ([acceptance](docs/acceptance/2026-12-26-dsh-0.4.0-alpha.2-compat.md)). DSH desktop 0.3.0-rc.4 remains the last published baseline ([evidence](docs/acceptance/2026-12-19-dsh-0.3.0-rc.4-compat.md)) |
+| Verified on | DSH desktop **0.4.0-alpha.2** (plugin **0.4.2**, 2026-12-26): typecheck, 34 test files / 352 tests, build and smoke are green; the linked dev build loaded with `fiberPhase: active` and no version exemption; settings, real completed-turn notifications (including custom text placeholders and the notify-only toast / sound-only no-toast paths), preview host dispatch, picker dismissal, live focus gating, and minimized-window notification-click restore were verified ([acceptance](docs/acceptance/2026-12-26-dsh-0.4.0-alpha.2-compat.md)). DSH desktop 0.3.0-rc.4 is the previous published baseline ([evidence](docs/acceptance/2026-12-19-dsh-0.3.0-rc.4-compat.md)) |
 | Declared range | Retains `^0.3.0-rc.1` and adds exactly `0.4.0-alpha.2`. Alpha testing confirmed loading, notification delivery, protocol registration, focus gating, and minimized-window click activation; see the [live record](docs/acceptance/2026-12-26-dsh-0.4.0-alpha.2-compat.md). |
 | Platform | Windows desktop profile only; the web profile has no toast channel and is untested |
 
 The compatibility claim lives in the top-level `engines.dsh` (the field the loader reads first) and is mirrored in `peerDependencies`. The loader ignores a nested `dsh.engines`, which is where 0.2.x declared the range, so 0.3.0 skipped the bundle. On another runtime, grant an exemption:
 
 ```powershell
-dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.4.1 --dsh-version <your-version> --accept-risk
+dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.4.2 --dsh-version <your-version> --accept-risk
 ```
 
 ## How it works

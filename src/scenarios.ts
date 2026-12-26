@@ -29,25 +29,6 @@ export const SCENARIO_IDS = Object.freeze([
 /** One notifiable situation. */
 export type NotifyScenario = (typeof SCENARIO_IDS)[number]
 
-/** The situations caused by a turn ending, in settings order. */
-export const TURN_SCENARIOS = Object.freeze([
-  'completed',
-  'error',
-  'aborted',
-  'blocked',
-  'max-tokens',
-] as const)
-
-/** The situations caused by the session waiting on the user, in settings order. */
-export const PENDING_SCENARIOS = Object.freeze([
-  'approval',
-  'question',
-  'plan-review',
-] as const)
-
-/** The one situation that belongs to no switch: the still-unanswered reminder. */
-export const REMINDER_SCENARIO = 'reminder' as const
-
 /** How many custom texts one situation may keep. */
 export const TEXT_LIMIT_PER_SCENARIO = 3
 

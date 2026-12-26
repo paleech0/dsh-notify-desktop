@@ -690,6 +690,23 @@ describe('notification settings section', () => {
   })
 })
 
+describe('picker dismissal', () => {
+  it.each(['.dsh_notify_picker:not(.dsh_notify_textPicker):not(.dsh_notify_remindPicker)', '.dsh_notify_textPicker', '.dsh_notify_remindPicker'])(
+    'keeps inside clicks and closes on Escape or outside clicks in %s', async selector => {
+      const { container } = await render()
+      const trigger = container.querySelector(selector + ' .dsh_notify_pickerTrigger')
+      await clickNode(trigger)
+      await act(async () => { trigger?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
+      expect(trigger?.getAttribute('aria-expanded')).toBe('true')
+      await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+      expect(trigger?.getAttribute('aria-expanded')).toBe('false')
+      await clickNode(trigger)
+      await act(async () => { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
+      expect(trigger?.getAttribute('aria-expanded')).toBe('false')
+    },
+  )
+})
+
 describe('temporary exemptions UI', () => {
   const sampleData = () => buildSessionChoices(
     {
@@ -721,6 +738,21 @@ describe('temporary exemptions UI', () => {
       remove.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(all.store.getSnapshot().exemptions).toEqual([{ sessionId: 'gone', roundsLeft: 1 }])
+  })
+
+  it('resets and refocuses the exemption search after dismissal', async () => {
+    const { container } = await render()
+    const add = buttons(container, zh['settings.exemptions.add'])[0]
+    await clickNode(add)
+    for (const event of [new KeyboardEvent('keydown', { key: 'Escape' }), new MouseEvent('mousedown')]) {
+      const search = container.querySelector<HTMLInputElement>('.dsh_notify_exemptSearch')!
+      expect(document.activeElement).toBe(search)
+      await typeInto(search, 'test')
+      await act(async () => { document.dispatchEvent(event) })
+      expect(container.querySelector('.dsh_notify_exemptPicker')).toBeNull()
+      await clickNode(add)
+      expect(container.querySelector<HTMLInputElement>('.dsh_notify_exemptSearch')?.value).toBe('')
+    }
   })
 
   it('searches across groups including subagents and adds an exemption with the chosen rounds', async () => {

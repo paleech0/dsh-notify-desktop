@@ -7,6 +7,7 @@
  * top-level rows and their subagents follow indented, grouped under the root.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { usePickerDismiss } from './use-picker-dismiss.ts'
 import type { ReactElement } from 'react'
 import type { NotifySettings, SessionExemption } from '../types.ts'
 import type { NotifyKey } from './locales.ts'
@@ -134,28 +135,9 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
   }, [disabled, open])
 
   useEffect(() => {
-    if (!open) return undefined
-    searchRef.current?.focus()
-    const onPointerDown = (event: MouseEvent): void => {
-      const node = root.current
-      if (node !== null && event.target instanceof Node && !node.contains(event.target)) {
-        setOpen(false)
-        resetPanel()
-      }
-    }
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        setOpen(false)
-        resetPanel()
-      }
-    }
-    document.addEventListener('mousedown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
+    if (open) searchRef.current?.focus()
   }, [open])
+  usePickerDismiss(open, root, close)
 
   const byId = useMemo(() => new Map(data.all.map(choice => [choice.id, choice])), [data])
   const searching = query.trim() !== ''

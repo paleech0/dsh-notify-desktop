@@ -35,6 +35,7 @@ vi.mock('../src/client/notifier.ts', async importOriginal => {
 
 
 import { apply } from '../src/client/index.ts'
+import { FOCUS_ROUTE, QUESTIONS_ROUTE } from '../src/protocol.ts'
 import { showToast, playSoundOnly } from '../src/client/notifier.ts'
 import { DEFAULT_SETTINGS, type NotifyProjectionValue, type NotifySettings } from '../src/types.ts'
 
@@ -105,6 +106,7 @@ interface Harness {
   reset(): void
   /** The latest persisted settings (the store writes synchronously). */
   settings(): NotifySettings
+  openedSessions: string[]
   /** The spies, cleared per test by `beforeEach`. */
   toast: ReturnType<typeof vi.mocked<typeof showToast>>
   sound: ReturnType<typeof vi.mocked<typeof playSoundOnly>>
@@ -122,8 +124,8 @@ function mount(): Harness {
   const listeners: Array<() => void> = []
   const resetListeners: Array<() => void> = []
   const disposers: Array<() => void> = []
-  const originalOpen = vi.fn((target: unknown): void => { void target })
-  const workspace = { openSession: originalOpen }
+  const openedSessions: string[] = []
+  const workspace = { openSession: (id: string) => { openedSessions.push(id) } }
   const sessions = {
     list: {
       getSnapshot(): unknown {
@@ -181,6 +183,7 @@ function mount(): Harness {
     },
     toast,
     sound,
+    openedSessions,
     dispose(): void {
       for (const dispose of disposers) dispose()
     },
@@ -197,6 +200,126 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+})
+
+it('preserves the click targets for turns, pending requests, sessionless asks and reminders', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(1_000_000)
+  seedSettings({ notifyApproval: true, notifyQuestion: true, remindAfterMinutes: 1 })
+  let focuses = 0
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url === FOCUS_ROUTE) focuses++
+    const item = { seq: 1, key: 'q:1', sessionId: '', kind: 'question', summary: 'Pick one', at: Date.now(), open: true }
+    return { ok: url === QUESTIONS_ROUTE, json: async () => ({ items: [item] }) }
+  })
+  const h = mount()
+  try {
+    h.publish([{ id: 'a', projection: proj() }, { id: 'b', projection: proj() }])
+    h.publish([
+      { id: 'a', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'b', projection: proj({ pending: [{ kind: 'approval', requestId: 'req', summary: 'Allow?' }] }) },
+    ])
+    await vi.advanceTimersByTimeAsync(60_000)
+    for (const tag of ['dsh-notify-a-t1', 'dsh-notify-b-r-req', 'dsh-notify--r-q:1', 'dsh-notify-b-m-req']) {
+      const toast = h.toast.mock.calls.find(([request]) => request.tag === tag)?.[0]
+      expect(toast, tag).toBeDefined()
+      toast!.onClick()
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    expect(focuses).toBe(4)
+    expect(h.openedSessions).toEqual(['a', 'b', 'b'])
+  } finally {
+    h.dispose()
+    vi.useRealTimers()
+  }
+})
+
+it('keeps sound-only delivery and cross-source deduplication together', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(1_000_000)
+  seedSettings({ mode: 'sound', notifyQuestion: true })
+  const summary = 'Pick one'
+  const item = { seq: 1, key: 'q:1', sessionId: 'a', kind: 'question', summary, at: Date.now(), open: true }
+  vi.stubGlobal('fetch', async (url: string) => ({ ok: url === QUESTIONS_ROUTE, json: async () => ({ items: [item] }) }))
+  const h = mount()
+  try {
+    h.publish([{ id: 'a', projection: proj() }])
+    h.publish([{ id: 'a', projection: proj({ pending: [{ kind: 'question', requestId: 'tool-1', summary }] }) }])
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(h.sound).toHaveBeenCalledTimes(1)
+    expect(h.sound).toHaveBeenCalledWith(DEFAULT_SETTINGS.sounds.question)
+    expect(h.toast).not.toHaveBeenCalled()
+  } finally {
+    h.dispose()
+    vi.useRealTimers()
+  }
+})
+
+it('reminds only the request still present after a projection drops another', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(1_000_000)
+  vi.stubGlobal('fetch', undefined)
+  seedSettings({ notifyApproval: true, remindAfterMinutes: 2, reminderMode: 'sticky' })
+  const h = mount()
+  const publish = (...ids: string[]) => h.publish([{ id: 'a', projection: proj({
+    pending: ids.map(requestId => ({ requestId, kind: 'approval', summary: '' })),
+  }) }])
+  try {
+    publish()
+    publish('first', 'second')
+    publish('second')
+    h.toast.mockClear()
+    await vi.advanceTimersByTimeAsync(240_000)
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    expect(h.toast.mock.calls[0]?.[0]).toMatchObject({
+      tag: 'dsh-notify-a-m-second-s', sticky: true, dismissLabel: 'Dismiss',
+      body: 'Waiting for 2 minutes already.',
+    })
+  } finally {
+    h.dispose()
+    vi.useRealTimers()
+  }
+})
+
+describe('cross-source questions interleaved with a regular turn', () => {
+  it.each([
+    { hostFirst: true, gap: 4000, total: 2 },
+    { hostFirst: false, gap: 4000, total: 2 },
+    { hostFirst: true, gap: 5000, total: 3 },
+    { hostFirst: false, gap: 5000, total: 3 },
+  ])('hostFirst=$hostFirst, second source at $gap ms', async ({ hostFirst, gap, total }) => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1_000_000)
+    seedSettings({ notifyQuestion: true, notifyCompleted: true })
+    const summary = 'Choose a file'
+    let queued = hostFirst
+    vi.stubGlobal('fetch', async (url: string) => {
+      const item = { seq: 1, key: 'q:1', sessionId: 'a', kind: 'question', summary, at: Date.now(), open: true }
+      return { ok: url === QUESTIONS_ROUTE, json: async () => ({ items: queued ? [item] : [] }) }
+    })
+    const h = mount()
+    const publish = (asking: boolean, done: boolean) => h.publish([
+      { id: 'a', projection: proj({ pending: asking ? [{ kind: 'question', requestId: 'tool-1', summary }] : [] }) },
+      { id: 'b', projection: proj(done ? { turn: 1, reason: 'completed' } : {}) },
+    ])
+    try {
+      publish(false, false)
+      // Align the second source with the 2 s host poll when projection leads.
+      await vi.advanceTimersByTimeAsync(hostFirst ? 2000 : gap % 2000)
+      if (!hostFirst) publish(true, false)
+      expect(h.toast).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(3500)
+      publish(!hostFirst, true)
+      expect(h.toast).toHaveBeenCalledTimes(2)
+      queued = true
+      await vi.advanceTimersByTimeAsync(gap - 3500)
+      if (hostFirst) publish(true, true)
+      expect(h.toast).toHaveBeenCalledTimes(total)
+    } finally {
+      h.dispose()
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('tick() integration — multi-level parallel subagents (quiet / silent / all)', () => {

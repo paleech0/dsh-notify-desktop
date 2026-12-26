@@ -63,8 +63,6 @@ export declare function askKey(summary: string): string;
 export declare function recentlyKeyed(recent: ReadonlyMap<string, number>, key: string, now: number, windowMs: number): boolean;
 /** How long one ask's cross-source twin stays suppressed, in milliseconds. */
 export declare const ASK_TWIN_MS = 5000;
-/** The request ids currently pending, for pruning tracked waits. */
-export declare function liveRequestIds(pending: readonly PendingInteraction[]): Set<string>;
 /**
  * The sessions currently shown in the main view, read from DSH's own session
  * list. `retainedBy.mainView` is maintained by the UiWorkspace service's single

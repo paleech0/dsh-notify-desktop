@@ -5,8 +5,6 @@ import {
   decideNotification,
   isSoundOnly,
   scenarioEnabled,
-  scenarioOfPending,
-  scenarioOfReason,
   scenarioSound,
 } from '../src/client/decision.ts'
 import { SCENARIO_IDS } from '../src/scenarios.ts'
@@ -192,14 +190,20 @@ describe('notification decision', () => {
     expect(scenarioEnabled(settings(), 'aborted')).toBe(false)
   })
 
-  it('maps every reason and pending kind to its situation', () => {
-    const reasons = { completed: 'completed', error: 'error', aborted: 'aborted', blocked: 'blocked', 'max-tokens': 'max-tokens' } as const
-    for (const [reason, scenario] of Object.entries(reasons)) {
-      expect(scenarioOfReason(reason as keyof typeof reasons)).toBe(scenario)
-    }
-    const pendings = { approval: 'approval', question: 'question', 'plan-review': 'plan-review' } as const
-    for (const [kind, scenario] of Object.entries(pendings)) {
-      expect(scenarioOfPending(kind as keyof typeof pendings)).toBe(scenario)
+  it('uses the matching persisted switch and returns the scenario for every trigger', () => {
+    const cases = [
+      ['completed', 'notifyCompleted'], ['error', 'notifyError'], ['aborted', 'notifyAborted'],
+      ['blocked', 'notifyBlocked'], ['max-tokens', 'notifyMaxTokens'], ['approval', 'notifyApproval'],
+      ['question', 'notifyQuestion'], ['plan-review', 'notifyPlanReview'],
+    ] as const
+    for (const [scenario, field] of cases) {
+      const trigger = scenario === 'approval' || scenario === 'question' || scenario === 'plan-review'
+        ? { kind: 'pending', pending: scenario } as const
+        : { kind: 'turn', reason: scenario } as const
+      const on = settings({ [field]: true })
+      const off = settings({ [field]: false })
+      expect(decideNotification(input({ trigger, settings: on }))?.scenario).toBe(scenario)
+      expect(decideNotification(input({ trigger, settings: off }))).toBeNull()
     }
     expect(SCENARIO_IDS).toContain('reminder')
   })

@@ -16,9 +16,7 @@ import type { NotifyScenario } from '../scenarios.ts';
 export declare const DEDUPE_MS = 3000;
 /** Map a raw projection reason to a notifiable reason, or undefined when unknown. */
 export declare function asReason(reason: string | undefined): NotifyReason | undefined;
-/** Whether the per-outcome switch for a turn-end reason is on. */
-export declare function reasonEnabled(settings: NotifySettings, reason: NotifyReason): boolean;
-/** Whether the switch for one kind of blocking interaction is on. */
+/** A reminder still respects the original waiting situation's switch. */
 export declare function pendingEnabled(settings: NotifySettings, kind: PendingKind): boolean;
 /** What triggered this decision. */
 export type NotifyTrigger = {
@@ -28,12 +26,6 @@ export type NotifyTrigger = {
     readonly kind: 'pending';
     readonly pending: PendingKind;
 };
-/** The situation one turn-end reason belongs to. */
-export declare function scenarioOfReason(reason: NotifyReason): NotifyScenario;
-/** The situation one blocking interaction belongs to. */
-export declare function scenarioOfPending(kind: PendingKind): NotifyScenario;
-/** The situation one trigger belongs to. */
-export declare function scenarioOfTrigger(trigger: NotifyTrigger): NotifyScenario;
 /**
  * Whether a situation is switched on.
  *

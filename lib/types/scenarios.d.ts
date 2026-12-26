@@ -16,12 +16,6 @@
 export declare const SCENARIO_IDS: readonly ["completed", "error", "aborted", "blocked", "max-tokens", "approval", "question", "plan-review", "reminder"];
 /** One notifiable situation. */
 export type NotifyScenario = (typeof SCENARIO_IDS)[number];
-/** The situations caused by a turn ending, in settings order. */
-export declare const TURN_SCENARIOS: readonly ["completed", "error", "aborted", "blocked", "max-tokens"];
-/** The situations caused by the session waiting on the user, in settings order. */
-export declare const PENDING_SCENARIOS: readonly ["approval", "question", "plan-review"];
-/** The one situation that belongs to no switch: the still-unanswered reminder. */
-export declare const REMINDER_SCENARIO: "reminder";
 /** How many custom texts one situation may keep. */
 export declare const TEXT_LIMIT_PER_SCENARIO = 3;
 /** Characters kept of one template's name (also the picker's label). */

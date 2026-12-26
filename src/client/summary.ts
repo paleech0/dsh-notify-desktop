@@ -17,9 +17,6 @@
  */
 export const SUMMARY_LIMIT = 78
 
-/** How many characters of the workspace name reach the toast title. */
-export const TITLE_NAME_LIMIT = 40
-
 /**
  * Flatten markdown into one bounded plain-text line.
  * @param text - the projected reply text (may be markdown, may be empty).

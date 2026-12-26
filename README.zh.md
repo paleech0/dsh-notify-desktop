@@ -4,6 +4,13 @@
 
 给 DSH 桌面端加 Windows 原生通知。会话跑完、出错，或者停下来等你确认时，弹一条系统通知，带上你为这种情况选好的音效和文字；点一下把 DSH 窗口拉回前台。
 
+## 0.4.2 更新
+
+这是适配 DSH 桌面端 0.4.0-alpha.2、提升通知可靠性的版本。
+
+- **通知处理更快、更精简。** 统一了通知发送流程和各情况的配置，预览通知只尝试一次宿主通道再回退渲染层，仅提示音时不再准备标题和正文。点击通知现在能可靠恢复最小化或被遮挡的 DSH 窗口（#8）。
+- **已声明并实机验证 DSH 桌面端 0.4.0-alpha.2。** 顶层 `engines.dsh` 保留 `^0.3.0-rc.1`，另放行 `0.4.0-alpha.2`；实测覆盖真实完成回合、自定义文本占位符、仅通知、仅提示音、焦点判定，以及最小化窗口的点击恢复。详见[验收记录](docs/acceptance/2026-12-26-dsh-0.4.0-alpha.2-compat.md)。
+
 ## 0.4.0 更新
 
 这是一个适配 DSH 桌面端 0.3.0-rc.3 的自定义文本更新。
@@ -140,14 +147,14 @@ scoop install ffmpeg           # 已装 Scoop
 
 | | |
 |---|---|
-| 实测版本 | DSH 桌面端 **0.4.0-alpha.2**（未发版开发构建，基于插件 0.4.1，2026-12-26）：typecheck、34 个测试文件 / 338 个测试、build、smoke 全绿；无需版本豁免，从 link 的开发副本加载后 `fiberPhase: active`；设置页、真实完成回合通知（含自定义文本占位符，以及「仅通知」仍弹窗、「仅提示音」不新增 Toast）、焦点判定和最小化后点击通知恢复窗口均已实机核对（[验收记录](docs/acceptance/2026-12-26-dsh-0.4.0-alpha.2-compat.md)）。0.3.0-rc.4 仍是最近一个已发布基线（[证据](docs/acceptance/2026-12-19-dsh-0.3.0-rc.4-compat.md)） |
+| 实测版本 | DSH 桌面端 **0.4.0-alpha.2**（插件 **0.4.2**，2026-12-26）：typecheck、34 个测试文件 / 352 个测试、build、smoke 全绿；无需版本豁免，从 link 的开发副本加载后 `fiberPhase: active`；设置页、真实完成回合通知（含自定义文本占位符，以及「仅通知」弹窗、「仅提示音」不新增 Toast）、预览宿主发送、下拉关闭、焦点判定和最小化后点击通知恢复窗口均已实机核对（[验收记录](docs/acceptance/2026-12-26-dsh-0.4.0-alpha.2-compat.md)）。0.3.0-rc.4 是上一个已发布基线（[证据](docs/acceptance/2026-12-19-dsh-0.3.0-rc.4-compat.md)） |
 | 声明范围 | 保留 `^0.3.0-rc.1`，另放行 `0.4.0-alpha.2`。该 Alpha 已实测加载、通知发送、协议注册、焦点判定和最小化后的点击唤起，详见[实机验证记录](docs/acceptance/2026-12-26-dsh-0.4.0-alpha.2-compat.md)。 |
 | 平台 | 仅 Windows 桌面端 profile；web profile 没有 Toast 通道，未验证 |
 
 兼容声明只写在顶层 `engines.dsh`（加载器优先读这个字段），`peerDependencies` 里镜像同一区间。嵌套的 `dsh.engines` 宿主不读，0.2.x 就写在那里，所以 0.3.0 直接跳过了插件。运行时不在范围内时可以显式豁免：
 
 ```powershell
-dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.4.1 --dsh-version <你的版本> --accept-risk
+dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.4.2 --dsh-version <你的版本> --accept-risk
 ```
 
 ## 工作原理

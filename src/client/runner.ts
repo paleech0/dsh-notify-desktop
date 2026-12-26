@@ -92,11 +92,6 @@ export function recentlyKeyed(
 /** How long one ask's cross-source twin stays suppressed, in milliseconds. */
 export const ASK_TWIN_MS = 5_000
 
-/** The request ids currently pending, for pruning tracked waits. */
-export function liveRequestIds(pending: readonly PendingInteraction[]): Set<string> {
-  return new Set(pending.map(entry => entry.requestId))
-}
-
 /**
  * The sessions currently shown in the main view, read from DSH's own session
  * list. `retainedBy.mainView` is maintained by the UiWorkspace service's single

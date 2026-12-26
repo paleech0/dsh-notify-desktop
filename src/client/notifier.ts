@@ -19,8 +19,8 @@ import {
   SOUND_LIBRARY_ROUTE,
   SOUND_ROUTE,
 } from '../protocol.ts'
-import type { NotifyReason, PendingKind } from '../types.ts'
 import type { NotifyScenario } from '../scenarios.ts'
+import { SCENARIOS } from './scenario-config.ts'
 
 /**
  * Send one diagnostics line to the host's report route. The desktop shell
@@ -44,56 +44,10 @@ export function report(line: string): void {
   }
 }
 
-/**
- * The dictionary keys this feature can render as a status.
- *
- * Only the short form exists: the toast title is composed from the workspace
- * name plus one of these, so the older "DSH 任务完成"-style full titles are gone.
- */
-export type TitleKey =
-  | 'notify.shortCompleted'
-  | 'notify.shortError'
-  | 'notify.shortAborted'
-  | 'notify.shortBlocked'
-  | 'notify.shortMaxTokens'
-  | 'notify.shortApproval'
-  | 'notify.shortQuestion'
-  | 'notify.shortPlanReview'
-  | 'notify.shortReminder'
+export type TitleKey = (typeof SCENARIOS)[NotifyScenario]['title']
 
-/** The short status key for one turn-end reason (composed into the title). */
-export function shortReasonKey(reason: NotifyReason): TitleKey {
-  switch (reason) {
-    case 'completed': return 'notify.shortCompleted'
-    case 'error': return 'notify.shortError'
-    case 'aborted': return 'notify.shortAborted'
-    case 'blocked': return 'notify.shortBlocked'
-    case 'max-tokens': return 'notify.shortMaxTokens'
-  }
-}
-
-/** The short status key for one blocking interaction. */
-export function shortPendingKey(kind: PendingKind): TitleKey {
-  switch (kind) {
-    case 'approval': return 'notify.shortApproval'
-    case 'question': return 'notify.shortQuestion'
-    case 'plan-review': return 'notify.shortPlanReview'
-  }
-}
-
-/** The short status key for one situation (composed into the title, and the preview). */
 export function shortScenarioKey(scenario: NotifyScenario): TitleKey {
-  switch (scenario) {
-    case 'completed': return 'notify.shortCompleted'
-    case 'error': return 'notify.shortError'
-    case 'aborted': return 'notify.shortAborted'
-    case 'blocked': return 'notify.shortBlocked'
-    case 'max-tokens': return 'notify.shortMaxTokens'
-    case 'approval': return 'notify.shortApproval'
-    case 'question': return 'notify.shortQuestion'
-    case 'plan-review': return 'notify.shortPlanReview'
-    case 'reminder': return 'notify.shortReminder'
-  }
+  return SCENARIOS[scenario].title
 }
 
 /**
@@ -163,11 +117,6 @@ export interface ToastRequest {
   readonly dismissLabel?: string
 }
 
-/**
- * Show one toast when the platform allows it.
- * @param request - the toast to show.
- * @returns true when a notification object was constructed.
- */
 /**
  * Ask the host to raise the toast through the shell's Windows channel.
  * @param request - the toast to show.
@@ -399,17 +348,17 @@ export function clearSoundCache(): Promise<SoundCacheInfo | null> {
  * mute or not (Chromium's Notification cannot name a Windows sound event), so a
  * preview must take the host path to play the exact sound the user picked.
  * @param request - the toast to show.
- * @returns true when the platform accepted a notification.
+ * @returns true when dispatched to the host or constructed locally.
  */
 export function previewToast(request: ToastRequest): boolean {
-  if (requestHostToast(request)) {
-    report('preview delegated to host: sound=' + request.sound)
-    return true
-  }
-  return showToast(request)
+  return dispatchToast(request, 'preview')
 }
 
 export function showToast(request: ToastRequest): boolean {
+  return dispatchToast(request, 'toast')
+}
+
+function dispatchToast(request: ToastRequest, kind: 'preview' | 'toast'): boolean {
   // The host channel is the only reliable Windows path in DSH desktop 0.3.0-rc.2,
   // focused or unfocused. This matters especially for an allowed background
   // session while DSH is focused: the renderer's Notification reports `created`
@@ -417,7 +366,9 @@ export function showToast(request: ToastRequest): boolean {
   // toast is recorded. Use the renderer only when the host cannot accept the
   // request at all (for example, no fetch).
   if (requestHostToast(request)) {
-    report('toast delegated to host: ' + request.title)
+    report(kind === 'preview'
+      ? 'preview delegated to host: sound=' + request.sound
+      : 'toast delegated to host: ' + request.title)
     return true
   }
   const api = notificationsApi()

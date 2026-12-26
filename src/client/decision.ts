@@ -12,73 +12,25 @@
  */
 import type { NotifyReason, NotifySettings, PendingKind, SoundId } from '../types.ts'
 import type { NotifyScenario } from '../scenarios.ts'
+import { OUTCOMES, PENDING, SCENARIOS } from './scenario-config.ts'
 
 /** The de-duplication window: two identical signals inside it collapse into one. */
 export const DEDUPE_MS = 3000
 
 /** Map a raw projection reason to a notifiable reason, or undefined when unknown. */
 export function asReason(reason: string | undefined): NotifyReason | undefined {
-  switch (reason) {
-    case 'completed':
-    case 'error':
-    case 'aborted':
-    case 'blocked':
-    case 'max-tokens':
-      return reason
-    default:
-      return undefined
-  }
+  return OUTCOMES.find(id => id === reason)
 }
 
-/** Whether the per-outcome switch for a turn-end reason is on. */
-export function reasonEnabled(settings: NotifySettings, reason: NotifyReason): boolean {
-  switch (reason) {
-    case 'completed': return settings.notifyCompleted
-    case 'error': return settings.notifyError
-    case 'aborted': return settings.notifyAborted
-    case 'blocked': return settings.notifyBlocked
-    case 'max-tokens': return settings.notifyMaxTokens
-  }
-}
-
-/** Whether the switch for one kind of blocking interaction is on. */
+/** A reminder still respects the original waiting situation's switch. */
 export function pendingEnabled(settings: NotifySettings, kind: PendingKind): boolean {
-  switch (kind) {
-    case 'approval': return settings.notifyApproval
-    case 'question': return settings.notifyQuestion
-    case 'plan-review': return settings.notifyPlanReview
-  }
+  return settings[SCENARIOS[kind].field]
 }
 
 /** What triggered this decision. */
 export type NotifyTrigger =
   | { readonly kind: 'turn'; readonly reason: NotifyReason }
   | { readonly kind: 'pending'; readonly pending: PendingKind }
-
-/** The situation one turn-end reason belongs to. */
-export function scenarioOfReason(reason: NotifyReason): NotifyScenario {
-  switch (reason) {
-    case 'completed': return 'completed'
-    case 'error': return 'error'
-    case 'aborted': return 'aborted'
-    case 'blocked': return 'blocked'
-    case 'max-tokens': return 'max-tokens'
-  }
-}
-
-/** The situation one blocking interaction belongs to. */
-export function scenarioOfPending(kind: PendingKind): NotifyScenario {
-  switch (kind) {
-    case 'approval': return 'approval'
-    case 'question': return 'question'
-    case 'plan-review': return 'plan-review'
-  }
-}
-
-/** The situation one trigger belongs to. */
-export function scenarioOfTrigger(trigger: NotifyTrigger): NotifyScenario {
-  return trigger.kind === 'turn' ? scenarioOfReason(trigger.reason) : scenarioOfPending(trigger.pending)
-}
 
 /**
  * Whether a situation is switched on.
@@ -91,18 +43,8 @@ export function scenarioOfTrigger(trigger: NotifyTrigger): NotifyScenario {
  * @returns true when the situation may notify.
  */
 export function scenarioEnabled(settings: NotifySettings, scenario: NotifyScenario): boolean {
-  switch (scenario) {
-    case 'completed': return settings.notifyCompleted
-    case 'error': return settings.notifyError
-    case 'aborted': return settings.notifyAborted
-    case 'blocked': return settings.notifyBlocked
-    case 'max-tokens': return settings.notifyMaxTokens
-    case 'approval': return settings.notifyApproval
-    case 'question': return settings.notifyQuestion
-    case 'plan-review': return settings.notifyPlanReview
-    case 'reminder':
-      return settings.notifyApproval || settings.notifyQuestion || settings.notifyPlanReview
-  }
+  if (scenario === 'reminder') return PENDING.some(kind => pendingEnabled(settings, kind))
+  return settings[SCENARIOS[scenario].field]
 }
 
 /**
@@ -211,7 +153,7 @@ export interface DecisionInput {
 export function decideNotification(input: DecisionInput): NotifyDecision | null {
   const { settings, trigger } = input
   if (!settings.enabled) return null
-  const scenario = scenarioOfTrigger(trigger)
+  const scenario = trigger.kind === 'turn' ? trigger.reason : trigger.pending
   if (!scenarioEnabled(settings, scenario)) return null
   // Exempt sessions bypass the two session-level rules below; the master
   // switch and the situation switch above stay in force.

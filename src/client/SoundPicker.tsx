@@ -7,7 +7,8 @@
  * author / custom), level two is that source's sounds - which keeps each row one
  * line tall and the list scannable.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { usePickerDismiss } from './use-picker-dismiss.ts'
 import type { ReactElement } from 'react'
 import { SOUND_CHOICES, type SoundId, type SoundLibrary } from '../types.ts'
 import type { NotifyKey } from './locales.ts'
@@ -62,22 +63,7 @@ export function SoundPicker(props: SoundPickerProps): ReactElement {
   const [expanded, setExpanded] = useState<PickerSection['id'] | null>(null)
   const root = useRef<HTMLDivElement | null>(null)
 
-  useEffect(() => {
-    if (!open) return undefined
-    const onPointerDown = (event: MouseEvent): void => {
-      const node = root.current
-      if (node !== null && event.target instanceof Node && !node.contains(event.target)) setOpen(false)
-    }
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('mousedown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [open])
+  usePickerDismiss(open, root, () => setOpen(false))
 
   // The three sections carry twenty labels and two linear library lookups;
   // building them while the panel is closed was pure waste on every render.

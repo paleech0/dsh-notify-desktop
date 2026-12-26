@@ -4,15 +4,30 @@ All notable changes to this plugin are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.4.2] - 2026-12-26
 
-- Add a Windows click handler for minimized and obscured DSH windows (#8). Use the original protocol when the per-user association cannot be verified. See the [Windows test results](docs/acceptance/2026-12-26-dsh-0.4.0-alpha.2-compat.md).
+### Added
+
+- Add a Windows click handler for minimized and obscured DSH windows (#8). Use the original protocol when the per-user association cannot be verified. See the [compatibility and live record](docs/acceptance/2026-12-26-dsh-0.4.0-alpha.2-compat.md).
+- Add a read-only `--probe` and host diagnostics for protocol registration failures.
+
+### Changed
+
+- **Faster notification handling.** Consolidated notification dispatch and the per-situation configuration, made preview toasts try the host channel once before the renderer fallback, skipped title/body preparation for sound-only notifications, and removed unused internal helpers and constants.
 - Request foreground activation before changing window order so a failed positioning call cannot skip activation. Wait briefly for the window to respond.
-- Verify the desktop process using a native Windows query handle during registration and activation. Add a read-only `--probe` and host diagnostics for registration failures.
+- Verify the desktop process using a native Windows query handle during registration and activation.
 - Have the host register the per-user protocol with Windows reg.exe after ownership checks. Verify the effective association before using it in notifications.
-- Allow DSH Desktop 0.4.0-alpha.2 while retaining the existing 0.3 range.
+- Allow DSH Desktop 0.4.0-alpha.2 while retaining the existing 0.3 range (`engines.dsh` and `peerDependencies`).
+
+### Fixed
+
+- Fix cross-source question de-duplication: a regular 3-second cleanup could evict the 5-second wording match record and allow a duplicate question toast.
 - Stop the 2 s question poll from renewing the 5 s focus grace while the window is focused, so a quick turn finishing right after minimizing notifies as intended.
 - Restore a minimized DSH window by posting `WM_SYSCOMMAND` / `SC_RESTORE` before falling back to `ShowWindowAsync`, and wait longer for cross-thread foreground completion. This fixes flaky notification clicks that left the window minimized while its handle was already foreground.
+
+### Compatibility
+
+- **Live-tested on DSH desktop 0.4.0-alpha.2** with plugin 0.4.2: loading without an exemption, protocol registration, real completed-turn notifications, custom-text placeholders, notify-only and sound-only modes, focus gating, and minimized-window click restore. The record is in [docs/acceptance/2026-12-26-dsh-0.4.0-alpha.2-compat.md](docs/acceptance/2026-12-26-dsh-0.4.0-alpha.2-compat.md).
 
 ## [0.4.1] - 2026-12-19
 

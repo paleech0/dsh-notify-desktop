@@ -15,8 +15,6 @@
  * body wrapped to four and was cut mid-word by the shell; 48 read as too sparse).
  */
 export declare const SUMMARY_LIMIT = 78;
-/** How many characters of the workspace name reach the toast title. */
-export declare const TITLE_NAME_LIMIT = 40;
 /**
  * Flatten markdown into one bounded plain-text line.
  * @param text - the projected reply text (may be markdown, may be empty).

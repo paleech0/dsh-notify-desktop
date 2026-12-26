@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { HOST_TOAST_ROUTE, SOUND_ROUTE } from '../src/protocol.ts'
-import { appWindowFocused, notificationTag, pendingTag, playSoundOnly, reminderTag, requestHostToast, shortPendingKey, shortReasonKey, showToast, soundLibrary } from '../src/client/notifier.ts'
+import { appWindowFocused, notificationTag, pendingTag, playSoundOnly, reminderTag, previewToast, requestHostToast, shortScenarioKey, showToast, soundLibrary } from '../src/client/notifier.ts'
 import { FOREGROUND_ROUTE } from '../src/protocol.ts'
 
 /** What the fake platform saw. */
@@ -54,15 +54,39 @@ afterEach(() => {
 })
 
 describe('toast rendering', () => {
-  it('maps every reason to its short status and every body fallback', () => {
-    expect(shortReasonKey('completed')).toBe('notify.shortCompleted')
-    expect(shortReasonKey('error')).toBe('notify.shortError')
-    expect(shortReasonKey('aborted')).toBe('notify.shortAborted')
-    expect(shortReasonKey('blocked')).toBe('notify.shortBlocked')
-    expect(shortReasonKey('max-tokens')).toBe('notify.shortMaxTokens')
-    expect(shortPendingKey('approval')).toBe('notify.shortApproval')
-    expect(shortPendingKey('question')).toBe('notify.shortQuestion')
-    expect(shortPendingKey('plan-review')).toBe('notify.shortPlanReview')
+  it('maps all nine scenarios to their short titles', () => {
+    expect(shortScenarioKey('completed')).toBe('notify.shortCompleted')
+    expect(shortScenarioKey('error')).toBe('notify.shortError')
+    expect(shortScenarioKey('aborted')).toBe('notify.shortAborted')
+    expect(shortScenarioKey('blocked')).toBe('notify.shortBlocked')
+    expect(shortScenarioKey('max-tokens')).toBe('notify.shortMaxTokens')
+    expect(shortScenarioKey('approval')).toBe('notify.shortApproval')
+    expect(shortScenarioKey('question')).toBe('notify.shortQuestion')
+    expect(shortScenarioKey('plan-review')).toBe('notify.shortPlanReview')
+    expect(shortScenarioKey('reminder')).toBe('notify.shortReminder')
+  })
+
+  it.each(['missing', 'throws', 'rejected', 'ok'])('dispatches a preview once with fetch %s', async mode => {
+    const platform = installFake()
+    let attempts = 0
+    let clicks = 0
+    if (mode !== 'missing') {
+      globalThis.fetch = url => {
+        if (url === HOST_TOAST_ROUTE) {
+          attempts++
+          if (mode === 'throws') throw new Error('sync failure')
+          if (mode === 'rejected') return Promise.reject(new Error('unknown delivery'))
+        }
+        return Promise.resolve(new Response(null, { status: 204 }))
+      }
+    }
+    expect(previewToast({ title: 'test', body: 'body', tag: 'p', sound: 'silent', onClick: () => { clicks++ } })).toBe(true)
+    await Promise.resolve()
+    expect(attempts).toBe(mode === 'missing' ? 0 : 1)
+    const fallback = mode === 'missing' || mode === 'throws'
+    expect(platform.titles).toEqual(fallback ? ['test'] : [])
+    if (fallback) platform.click(0)
+    expect(clicks).toBe(fallback ? 1 : 0)
   })
 
   it('keeps tags unique per turn, per request, and per reminder', () => {

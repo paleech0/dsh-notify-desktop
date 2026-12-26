@@ -85,21 +85,6 @@ export interface LibrarySound {
     /** Size in bytes. */
     readonly bytes: number;
 }
-/** How a sound is played. */
-export interface ResolvedSound {
-    /** The toast event to embed, when there is one. */
-    readonly event?: string;
-    /** The media file to play from the host, when there is one. */
-    readonly file?: string;
-    /** Whether this choice means silence. */
-    readonly silent: boolean;
-}
-/**
- * Resolve one sound id.
- * @param id - a `SoundChoice` id, or anything else (treated as the default).
- * @returns how to play it; unknown ids fall back to the default event.
- */
-export declare function resolveSound(id: SoundId): ResolvedSound;
 /** Every selectable id, for validation. */
 export declare const SOUND_IDS: readonly string[];
 /** The chosen sound per situation. */

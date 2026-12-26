@@ -7,7 +7,8 @@
  * The panel is flat (no second click to expand a group): with two short lists
  * the extra fold only costs a click.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { usePickerDismiss } from './use-picker-dismiss.ts'
 import type { ReactElement } from 'react'
 import { DEFAULT_TEXT_CHOICE } from '../types.ts'
 import { TEXT_LIMIT_PER_SCENARIO, type TextTemplate } from '../scenarios.ts'
@@ -44,22 +45,7 @@ export function TextPicker(props: TextPickerProps): ReactElement {
       ? props.t('settings.text.missing')
       : chosen.name
 
-  useEffect(() => {
-    if (!open) return undefined
-    const onPointerDown = (event: MouseEvent): void => {
-      const node = root.current
-      if (node !== null && event.target instanceof Node && !node.contains(event.target)) setOpen(false)
-    }
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('mousedown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [open])
+  usePickerDismiss(open, root, () => setOpen(false))
 
   return (
     <div className="dsh_notify_picker dsh_notify_textPicker" ref={root}>

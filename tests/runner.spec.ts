@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { NotifyProjectionValue } from '../src/types.ts'
-import { FRESH_EVENT_MS, isFresh, liveRequestIds, newPending, turnAdvance } from '../src/client/runner.ts'
+import { FRESH_EVENT_MS, isFresh, newPending, turnAdvance } from '../src/client/runner.ts'
 
 /** A projection value with overrides. */
 function projection(patch: Partial<NotifyProjectionValue> = {}): NotifyProjectionValue {
@@ -37,12 +37,5 @@ describe('session list edges', () => {
       { kind: 'approval', requestId: 'r1', summary: '' },
       { kind: 'question', requestId: 'r2', summary: '' },
     ])).toEqual([{ kind: 'question', requestId: 'r2', summary: '' }])
-  })
-
-  it('lists the live request ids for pruning', () => {
-    expect([...liveRequestIds([
-      { kind: 'approval', requestId: 'r1', summary: '' },
-      { kind: 'question', requestId: 'r2', summary: '' },
-    ])]).toEqual(['r1', 'r2'])
   })
 })

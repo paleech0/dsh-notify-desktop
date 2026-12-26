@@ -7,9 +7,6 @@
 import type { NotifySettings, PendingKind } from '../types.ts'
 import { pendingEnabled } from './decision.ts'
 
-/** The default reminder delay, in minutes. */
-export const REMIND_DEFAULT_MINUTES = 10
-
 /** One blocking interaction the client is tracking. */
 export interface PendingWait {
   /** `sessionId:requestId` — the identity used by the reminder bookkeeping. */

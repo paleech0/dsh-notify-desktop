@@ -13,6 +13,7 @@
  * sound and text libraries, which live in the host (a folder and a JSON file).
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { usePickerDismiss } from './use-picker-dismiss.ts'
 import type { ReactElement, ReactNode } from 'react'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { DEFAULT_SETTINGS, REMINDER_MODES, SUBAGENT_MODES, type NotifyMode, type NotifySettings, type PluginLanguage, type ReminderMode, type SoundId, type SoundLibrary, type SubagentMode, type ViewedSessionMode } from '../types.ts'
@@ -30,6 +31,7 @@ import { TextManager } from './TextManager.tsx'
 import { ExemptionManager } from './ExemptionManager.tsx'
 import type { SessionChoiceData } from './session-choices.ts'
 import { scenarioEnabled } from './decision.ts'
+import { fallbackBody, OUTCOMES, PENDING, SCENARIOS } from './scenario-config.ts'
 import type { SettingsStore } from './settings.ts'
 import type { TextStore } from './texts.ts'
 import type { ResolvedLanguage } from './language.ts'
@@ -153,27 +155,6 @@ function Collapse(props: {
   )
 }
 
-/** The switch-valued settings keys (everything but the reminder delay). */
-type BooleanField = {
-  [K in keyof NotifySettings]: NotifySettings[K] extends boolean ? K : never
-}[keyof NotifySettings]
-
-/** The turn-outcome switches, in presentation order. */
-const OUTCOMES: ReadonlyArray<{ field: BooleanField; scenario: NotifyScenario }> = [
-  { field: 'notifyCompleted', scenario: 'completed' },
-  { field: 'notifyError', scenario: 'error' },
-  { field: 'notifyAborted', scenario: 'aborted' },
-  { field: 'notifyBlocked', scenario: 'blocked' },
-  { field: 'notifyMaxTokens', scenario: 'max-tokens' },
-]
-
-/** The waiting-on-you switches, in presentation order. */
-const PENDING: ReadonlyArray<{ field: BooleanField; scenario: NotifyScenario }> = [
-  { field: 'notifyApproval', scenario: 'approval' },
-  { field: 'notifyQuestion', scenario: 'question' },
-  { field: 'notifyPlanReview', scenario: 'plan-review' },
-]
-
 /** The delivery modes, in presentation order. */
 const MODES: ReadonlyArray<{ value: NotifyMode; labelKey: NotifyKey; descKey: NotifyKey }> = [
   { value: 'both', labelKey: 'settings.mode.both', descKey: 'settings.mode.bothDesc' },
@@ -217,32 +198,6 @@ const SOUND_LABEL_KEYS: Readonly<Record<string, NotifyKey>> = {
   'file:ring-2': 'settings.sound.fileRing2',
   'file:ring-3': 'settings.sound.fileRing3',
   silent: 'settings.sound.silent',
-}
-
-/** The display name of each situation. */
-const SCENARIO_LABEL_KEYS: Readonly<Record<NotifyScenario, NotifyKey>> = {
-  completed: 'settings.scenario.completed',
-  error: 'settings.scenario.error',
-  aborted: 'settings.scenario.aborted',
-  blocked: 'settings.scenario.blocked',
-  'max-tokens': 'settings.scenario.maxTokens',
-  approval: 'settings.scenario.approval',
-  question: 'settings.scenario.question',
-  'plan-review': 'settings.scenario.planReview',
-  reminder: 'settings.scenario.reminder',
-}
-
-/** The example sentence shown beside each switch in the situations card. */
-const SCENARIO_EXAMPLE_KEYS: Readonly<Record<NotifyScenario, NotifyKey>> = {
-  completed: 'settings.scenario.completedExample',
-  error: 'settings.scenario.errorExample',
-  aborted: 'settings.scenario.abortedExample',
-  blocked: 'settings.scenario.blockedExample',
-  'max-tokens': 'settings.scenario.maxTokensExample',
-  approval: 'settings.scenario.approvalExample',
-  question: 'settings.scenario.questionExample',
-  'plan-review': 'settings.scenario.planReviewExample',
-  reminder: 'settings.scenario.reminder',
 }
 
 /**
@@ -350,25 +305,7 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
     }, () => undefined)
   }, [readCache, readLibrary])
 
-  // The reminder-style popover closes like the other pickers: outside click or
-  // Escape. A native select cannot be used here — this shell paints its popup
-  // with invisible options (also on DSH's own read-aloud picker).
-  useEffect(() => {
-    if (!reminderOpen) return undefined
-    const onPointerDown = (event: MouseEvent): void => {
-      const node = reminderPicker.current
-      if (node !== null && event.target instanceof Node && !node.contains(event.target)) setReminderOpen(false)
-    }
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setReminderOpen(false)
-    }
-    document.addEventListener('mousedown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [reminderOpen])
+  usePickerDismiss(reminderOpen, reminderPicker, () => setReminderOpen(false))
 
   /**
    * The display label of one sound id.
@@ -482,7 +419,7 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
   }
 
   /** The label of one situation. */
-  const scenarioLabel = (scenario: NotifyScenario): string => t(SCENARIO_LABEL_KEYS[scenario])
+  const scenarioLabel = (scenario: NotifyScenario): string => t(SCENARIOS[scenario].label)
 
   /** The placeholder values one editor preview renders with. */
   const previewParts = (scenario: NotifyScenario): TemplateParts => ({
@@ -493,18 +430,21 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
     minutes: String(settings.remindAfterMinutes),
   })
 
-  /** The body fallback of one situation's built-in wording. */
-  const previewFallback = (scenario: NotifyScenario): string => {
-    switch (scenario) {
-      case 'approval':
-      case 'question':
-      case 'plan-review':
-        return t('notify.pendingBody')
-      case 'reminder':
-        return fmt(t('notify.reminderBody'), { minutes: String(settings.remindAfterMinutes) })
-      default:
-        return t('notify.emptyBody')
-    }
+  const previewFallback = (scenario: NotifyScenario): string => fallbackBody(scenario, t, settings.remindAfterMinutes)
+
+  const renderSwitch = (scenario: Exclude<NotifyScenario, 'reminder'>): ReactElement => {
+    const { field, label, example } = SCENARIOS[scenario]
+    return (
+      <Toggle
+        key={field}
+        id={'dsh-notify-' + field}
+        checked={settings[field]}
+        disabled={!formEnabled}
+        label={t(label)}
+        desc={t(example)}
+        onChange={checked => props.set({ [field]: checked })}
+      />
+    )
   }
 
   // Only situations the user switched on get a row and a text group; the
@@ -651,36 +591,12 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
         <div className="dsh_notify_subcard">
           <div className="dsh_notify_subcardTitle">{t('settings.situations.turnTitle')}</div>
           <div className="dsh_notify_rowDesc">{t('settings.situations.turnDesc')}</div>
-          {OUTCOMES.map(entry => (
-            <Toggle
-              key={entry.field}
-              id={'dsh-notify-' + entry.field}
-              checked={settings[entry.field]}
-              disabled={!formEnabled}
-              label={scenarioLabel(entry.scenario)}
-              desc={t(SCENARIO_EXAMPLE_KEYS[entry.scenario])}
-              onChange={checked => {
-                props.set({ [entry.field]: checked } as Partial<NotifySettings>)
-              }}
-            />
-          ))}
+          {OUTCOMES.map(renderSwitch)}
         </div>
         <div className="dsh_notify_subcard">
           <div className="dsh_notify_subcardTitle">{t('settings.situations.pendingTitle')}</div>
           <div className="dsh_notify_rowDesc">{t('settings.situations.pendingDesc')}</div>
-          {PENDING.map(entry => (
-            <Toggle
-              key={entry.field}
-              id={'dsh-notify-' + entry.field}
-              checked={settings[entry.field]}
-              disabled={!formEnabled}
-              label={scenarioLabel(entry.scenario)}
-              desc={t(SCENARIO_EXAMPLE_KEYS[entry.scenario])}
-              onChange={checked => {
-                props.set({ [entry.field]: checked } as Partial<NotifySettings>)
-              }}
-            />
-          ))}
+          {PENDING.map(renderSwitch)}
         </div>
       </div>
 
