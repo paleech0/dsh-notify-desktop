@@ -192,3 +192,15 @@ describe('notification settings store', () => {
     expect(calls).toBe(1)
   })
 })
+
+it('persists new scopes and per-session overrides without migrating legacy never to none', () => {
+  const storage = memory({ [PERSIST_KEY]: JSON.stringify({ notifyViewedUnfocused: false }) })
+  const store = createSettingsStore(storage)
+  store.update({ language: 'en' })
+  expect(readSettings(storage).viewedSessionMode).toBe('never')
+  const exemptions = [{ sessionId: 's', roundsLeft: 3, mode: 'sound', children: 'all' }] as const
+  for (const viewedSessionMode of ['none', 'current'] as const) {
+    store.update({ viewedSessionMode, exemptions })
+    expect(readSettings(storage)).toMatchObject({ viewedSessionMode, exemptions })
+  }
+})

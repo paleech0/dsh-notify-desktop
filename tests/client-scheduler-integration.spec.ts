@@ -43,6 +43,7 @@ import { DEFAULT_SETTINGS, type NotifyProjectionValue, type NotifySettings } fro
 interface Row {
   id: string
   origin?: 'subagent'
+  parentId?: string
   displayTitle?: string
   cwd?: string
   /** True when DSH retains this row as the main view's session. */
@@ -87,6 +88,7 @@ function snapshotOf(rows: readonly Row[]): {
   for (const row of rows) {
     byId[row.id] = {
       id: row.id,
+      ...(row.parentId === undefined ? {} : { parentId: row.parentId }),
       ...(row.origin === undefined ? {} : { origin: row.origin }),
       displayTitle: row.displayTitle ?? row.id,
       ...(row.cwd === undefined ? {} : { cwd: row.cwd }),
@@ -841,4 +843,102 @@ describe('notification title fields', () => {
     expect(h.toast.mock.calls[0]?.[0]?.title).toBe('Subagent · Ask child · planner · approval')
     h.dispose()
   })
+})
+
+it.each([false, true])('uses one snapshot for the last shared round (child first = %s)', childFirst => {
+  seedSettings({ viewedSessionMode: 'none', mode: 'notify', subagentMode: 'silent',
+    exemptions: [{ sessionId: 'p', roundsLeft: 1, mode: 'sound', children: 'direct' }] })
+  const h = mount()
+  const publish = (turn: number) => {
+    const rows: Row[] = [
+      { id: 'p', projection: proj({ turn, reason: 'completed' }) },
+      { id: 'c', parentId: 'p', origin: 'subagent', projection: proj({ turn, reason: 'completed' }) },
+    ]
+    h.publish(childFirst ? rows.reverse() : rows)
+  }
+  try {
+    publish(0)
+    publish(1)
+    expect(h.settings().exemptions).toEqual([])
+    publish(2)
+    expect(h.toast).not.toHaveBeenCalled()
+    expect(h.sound).toHaveBeenCalledTimes(2)
+    expect(h.sound).toHaveBeenCalledWith(DEFAULT_SETTINGS.sounds.completed)
+  } finally { h.dispose() }
+})
+
+it('re-evaluates the inherited mode for waits after an individual override expires', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(1_000_000)
+  vi.stubGlobal('fetch', undefined)
+  seedSettings({ subagentMode: 'silent', viewedSessionMode: 'none', notifyApproval: true, remindAfterMinutes: 1,
+    exemptions: [{ sessionId: 'p', roundsLeft: 2, children: 'all', mode: 'sound' },
+      { sessionId: 'c', roundsLeft: 1, mode: 'notify' }] })
+  const h = mount()
+  const publish = (turn: number, pending: NotifyProjectionValue['pending']) => h.publish([
+    { id: 'p', projection: proj() },
+    { id: 'c', origin: 'subagent', parentId: 'p', projection: proj({ turn, reason: 'completed', pending }) },
+  ])
+  try {
+    publish(0, [])
+    publish(1, [])
+    expect(h.toast.mock.calls[0]?.[0].sound).toBe('silent')
+    publish(1, [{ kind: 'approval', requestId: 'one', summary: 'Allow?' }])
+    expect(h.sound).toHaveBeenCalledWith(DEFAULT_SETTINGS.sounds.approval)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(h.sound).toHaveBeenCalledWith(DEFAULT_SETTINGS.sounds.reminder)
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    expect(h.settings().exemptions).toEqual([{ sessionId: 'p', roundsLeft: 2, children: 'all', mode: 'sound' }])
+  } finally { h.dispose(); vi.useRealTimers() }
+})
+
+it('does not remind historical unanswerable questions even for an exempt child', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(1_000_000)
+  vi.stubGlobal('fetch', undefined)
+  seedSettings({ notifyQuestion: true, remindAfterMinutes: 1, exemptions: [{ sessionId: 'c', roundsLeft: 2 }] })
+  const h = mount()
+  try {
+    h.publish([{ id: 'c', origin: 'subagent', projection: proj({ pending: [{ kind: 'question', summary: 'Q', requestId: 'r' }] }) }])
+    await vi.advanceTimersByTimeAsync(90_000)
+    expect(h.toast).not.toHaveBeenCalled()
+    expect(h.sound).not.toHaveBeenCalled()
+  } finally { h.dispose(); vi.useRealTimers() }
+})
+
+it('tracks the live main view in the background and stops after it is cleared', () => {
+  seedSettings({ viewedSessionMode: 'current' })
+  vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+  const h = mount()
+  const publish = (turn: number, current: string) => h.publish(['a', 'b'].map(id => ({
+    id, viewed: current === id, projection: proj({ turn, reason: 'completed' }),
+  })))
+  try {
+    publish(0, 'a')
+    publish(1, 'a')
+    publish(2, 'b')
+    publish(3, '')
+    expect(h.toast.mock.calls.map(([toast]) => toast.tag)).toEqual(['dsh-notify-a-t1', 'dsh-notify-b-t2'])
+  } finally { h.dispose() }
+})
+
+it('keeps the last exempt approval but rechecks the scope before nudging', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(1_000_000)
+  vi.stubGlobal('fetch', undefined)
+  seedSettings({ viewedSessionMode: 'none', notifyApproval: true, remindAfterMinutes: 1,
+    exemptions: [{ sessionId: 'p', roundsLeft: 1, mode: 'sound', children: 'direct' }] })
+  const h = mount()
+  try {
+    h.publish([{ id: 'c', origin: 'subagent', parentId: 'p', projection: proj() }, { id: 'p', projection: proj() }])
+    h.publish([{ id: 'p', projection: proj({ turn: 1, reason: 'completed' }) },
+      { id: 'c', origin: 'subagent', parentId: 'p', projection: proj({
+        pending: [{ kind: 'approval', requestId: 'a', summary: 'Allow?' }],
+      }) }])
+    expect(h.sound).toHaveBeenCalledWith(DEFAULT_SETTINGS.sounds.approval)
+    expect(h.settings().exemptions).toEqual([])
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(h.sound).toHaveBeenCalledTimes(2)
+    expect(h.toast).not.toHaveBeenCalled()
+  } finally { h.dispose(); vi.useRealTimers() }
 })

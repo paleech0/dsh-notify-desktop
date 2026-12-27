@@ -1,13 +1,9 @@
 /**
  * The settings-page section, three cards.
  *
- *  1. "Desktop notifications": the master switch, the test button tucked right
- *     under it, and the delivery mode.
- *  2. "Notification setup": one row per enabled situation with its sound, its
- *     popup text and a live preview, then the two collapsible libraries (custom
- *     sounds with the transcode cache inside, custom texts with their editor).
- *  3. "Notify me in which situations": the two groups of situation switches,
- *     each row carrying an example sentence.
+ *  1. Desktop notifications, delivery, session filters and exemptions.
+ *  2. Eight situations, grouped by turn outcomes and pending requests.
+ *  3. Per-situation sounds, text, reminders and the two custom libraries.
  *
  * Every control writes straight through to the persisted store, except the
  * sound and text libraries, which live in the host (a folder and a JSON file).
@@ -156,10 +152,10 @@ function Collapse(props: {
 }
 
 /** The delivery modes, in presentation order. */
-const MODES: ReadonlyArray<{ value: NotifyMode; labelKey: NotifyKey; descKey: NotifyKey }> = [
-  { value: 'both', labelKey: 'settings.mode.both', descKey: 'settings.mode.bothDesc' },
-  { value: 'notify', labelKey: 'settings.mode.notify', descKey: 'settings.mode.notifyDesc' },
-  { value: 'sound', labelKey: 'settings.mode.sound', descKey: 'settings.mode.soundDesc' },
+const MODES: ReadonlyArray<{ value: NotifyMode; labelKey: NotifyKey }> = [
+  { value: 'both', labelKey: 'settings.mode.both' },
+  { value: 'notify', labelKey: 'settings.mode.notify' },
+  { value: 'sound', labelKey: 'settings.mode.sound' },
 ]
 
 /** The subagent gears, in presentation order; SUBAGENT_MODES is the domain. */
@@ -172,8 +168,9 @@ const SUBAGENT_GEARS: ReadonlyArray<{ value: SubagentMode; labelKey: NotifyKey; 
 /** The viewed-session choices, in presentation order. */
 const VIEWED_OPTIONS: ReadonlyArray<{ value: ViewedSessionMode; labelKey: NotifyKey; descKey: NotifyKey }> = [
   { value: 'background', labelKey: 'settings.scope.viewedBackground', descKey: 'settings.scope.viewedBackgroundDesc' },
-  { value: 'never', labelKey: 'settings.scope.viewedNever', descKey: 'settings.scope.viewedNeverDesc' },
   { value: 'always', labelKey: 'settings.scope.viewedAlways', descKey: 'settings.scope.viewedAlwaysDesc' },
+  { value: 'none', labelKey: 'settings.scope.none', descKey: 'settings.scope.noneDesc' },
+  { value: 'current', labelKey: 'settings.scope.current', descKey: 'settings.scope.currentDesc' },
 ]
 
 /** The locale key of each selectable sound; an unknown id falls back to the first. */
@@ -257,6 +254,41 @@ export function NotifySectionIcon({ size = 16 }: { size?: number }): ReactElemen
   )
 }
 
+/** Keep display preferences separate from notification state. */
+function useLayoutFlag(name: string): [boolean, () => void] {
+  const key = 'dsh-notify-desktop.layout.' + name
+  const [active, setActive] = useState(() => {
+    try { return localStorage.getItem(key) === '1' } catch { return false }
+  })
+  return [active, () => {
+    setActive(!active)
+    try { localStorage.setItem(key, active ? '0' : '1') } catch { /* Session only. */ }
+  }]
+}
+
+function CardHeading({ title, children, id, folded, toggle, t }: {
+  title: string
+  children?: ReactNode
+  id: string
+  folded: boolean
+  toggle: () => void
+  t: NotifySectionInjected['tr']
+}): ReactElement {
+  return (
+    <div className="dsh_notify_cardHead">
+      <div className="dsh_notify_cardTitle">{title}</div>
+      <div className="dsh_notify_tools">
+        {children}
+        <button type="button" className="dsh_notify_outline" aria-expanded={!folded}
+          aria-controls={id} onClick={toggle}>
+          {t(folded ? 'settings.cards.expand' : 'settings.cards.collapse')}
+          <span aria-hidden="true" className="dsh_notify_pickerCaretSmall" data-open={!folded} />
+        </button>
+      </div>
+    </div>
+  )
+}
+
 /**
  * The notification settings section.
  * @param props - section props supplied by the settings slot.
@@ -277,6 +309,9 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
   const [soundConfirm, setSoundConfirm] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
+  const [situationsFolded, toggleSituations] = useLayoutFlag('situationsFolded')
+  const [customFolded, toggleCustom] = useLayoutFlag('customFolded')
+  const [parallel, toggleParallel] = useLayoutFlag('parallel')
   const [soundsOpen, setSoundsOpen] = useState(false)
   const [textsOpen, setTextsOpen] = useState(false)
   const [reminderOpen, setReminderOpen] = useState(false)
@@ -457,7 +492,21 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
       <div className="dsh_notify_card">
         <div className="dsh_notify_cardHead">
           <div className="dsh_notify_cardHeadText">
-            <div className="dsh_notify_cardTitle">{t('settings.title')}</div>
+            <div className="dsh_notify_tools dsh_notify_links">
+              <div className="dsh_notify_cardTitle">{t('settings.title')}</div>
+              <a className="dsh_notify_outline" href="https://github.com/paleech0/dsh-notify-desktop" target="_blank" rel="noopener noreferrer">
+                <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M12 .8a11.4 11.4 0 0 0-3.6 22.2c.6.1.8-.25.8-.55v-2.1c-3.2.7-3.9-1.35-3.9-1.35-.5-1.3-1.27-1.65-1.27-1.65-1-.7.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.74 2.68 1.24 3.34.95.1-.74.4-1.24.73-1.52-2.56-.29-5.24-1.28-5.24-5.67 0-1.25.45-2.27 1.18-3.07-.12-.29-.51-1.46.12-3.04 0 0 .96-.31 3.15 1.17a11 11 0 0 1 5.74 0c2.19-1.48 3.15-1.17 3.15-1.17.63 1.58.24 2.75.12 3.04a4.4 4.4 0 0 1 1.18 3.07c0 4.4-2.69 5.38-5.25 5.67.42.36.78 1.05.78 2.13v3.06c0 .3.21.65.8.55A11.4 11.4 0 0 0 12 .8Z" />
+                </svg>
+                GitHub
+              </a>
+              <a className="dsh_notify_outline" href="https://github.com/paleech0/dsh-notify-desktop/issues/new/choose" target="_blank" rel="noopener noreferrer">
+                <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+                  <path d="M10 20H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v5M7 8h9M7 12h5m1 6 6-6 3 3-6 6-4 1z" />
+                </svg>
+                {t('settings.feedback')}
+              </a>
+            </div>
             <div className="dsh_notify_cardDesc">{t('settings.subtitle')}</div>
           </div>
           <div
@@ -482,15 +531,13 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
             ))}
           </div>
         </div>
-        <Toggle
-          id="dsh-notify-enabled"
-          checked={settings.enabled}
-          label={t('settings.enabled')}
-          desc={t('settings.enabledDesc')}
-          onChange={checked => {
-            props.set({ enabled: checked })
-          }}
-        />
+        <div className="dsh_notify_master">
+          <label className="dsh_notify_rowLabel" htmlFor="dsh-notify-enabled">{t('settings.enabled')}</label>
+          <input type="checkbox" role="switch" id="dsh-notify-enabled" className="dsh_notify_switch"
+            checked={settings.enabled} aria-describedby="dsh-notify-enabled-desc"
+            onChange={event => props.set({ enabled: event.target.checked })} />
+          <div id="dsh-notify-enabled-desc" className="dsh_notify_rowDesc">{t('settings.enabledDesc')}</div>
+        </div>
         <div className="dsh_notify_testBlock">
           <button
             type="button"
@@ -503,6 +550,9 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
               window.setTimeout(() => setTestBusy(false), 2000)
             }}
           >
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+              <path d="M22 2 15 22 10 14 2 9 22 2Zm0 0L10 14" />
+            </svg>
             {testBusy ? t('settings.test.sending') : t('settings.test.button')}
           </button>
           <div className="dsh_notify_rowDesc">{t('settings.test.desc')}</div>
@@ -510,21 +560,20 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
         <div className="dsh_notify_modeBlock">
           <div className="dsh_notify_modeLabel">{t('settings.mode.label')}</div>
           {MODES.map(mode => (
-            <label key={mode.value} className={formEnabled ? 'dsh_notify_modeRow' : 'dsh_notify_modeRow dsh_notify_modeRowDisabled'}>
-              <input
-                type="radio"
-                name="dsh-notify-mode"
-                disabled={!formEnabled}
-                checked={settings.mode === mode.value}
-                onChange={() => {
-                  props.set({ mode: mode.value })
-                }}
-              />
-              <span className="dsh_notify_modeText">
+            <div key={mode.value} className={formEnabled ? 'dsh_notify_modeRow' : 'dsh_notify_modeRow dsh_notify_modeRowDisabled'}>
+              <label className="dsh_notify_modeHit">
+                <input
+                  type="radio"
+                  name="dsh-notify-mode"
+                  disabled={!formEnabled}
+                  checked={settings.mode === mode.value}
+                  onChange={() => {
+                    props.set({ mode: mode.value })
+                  }}
+                />
                 <span className="dsh_notify_rowLabel">{t(mode.labelKey)}</span>
-                <span className="dsh_notify_rowDesc">{t(mode.descKey)}</span>
-              </span>
-            </label>
+              </label>
+            </div>
           ))}
           <div className="dsh_notify_rowDesc">{t('settings.mode.desc')}</div>
         </div>
@@ -533,45 +582,46 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
           <div className="dsh_notify_scopeGroup">
             <div className="dsh_notify_scopeSubtitle">{t('settings.scope.viewedTitle')}</div>
             <div className="dsh_notify_rowDesc">{t('settings.scope.viewedDesc')}</div>
+            {settings.viewedSessionMode === 'never' && <div className="dsh_notify_legacy">{t('settings.scope.legacy')}</div>}
             {VIEWED_OPTIONS.map(option => (
-              <label key={option.value} className={formEnabled ? 'dsh_notify_modeRow' : 'dsh_notify_modeRow dsh_notify_modeRowDisabled'}>
-                <input
-                  type="radio"
-                  name="dsh-notify-viewed-session-mode"
-                  id={'dsh-notify-viewed-' + option.value}
-                  disabled={!formEnabled}
-                  checked={settings.viewedSessionMode === option.value}
-                  onChange={() => {
-                    props.set({ viewedSessionMode: option.value })
-                  }}
-                />
-                <span className="dsh_notify_modeText">
+              <div key={option.value} className={formEnabled ? 'dsh_notify_modeRow' : 'dsh_notify_modeRow dsh_notify_modeRowDisabled'}>
+                <label className="dsh_notify_modeHit">
+                  <input
+                    type="radio"
+                    name="dsh-notify-viewed-session-mode"
+                    id={'dsh-notify-viewed-' + option.value}
+                    disabled={!formEnabled}
+                    checked={settings.viewedSessionMode === option.value}
+                    onChange={() => {
+                      props.set({ viewedSessionMode: option.value })
+                    }}
+                  />
                   <span className="dsh_notify_rowLabel">{t(option.labelKey)}</span>
-                  <span className="dsh_notify_rowDesc">{t(option.descKey)}</span>
-                </span>
-              </label>
+                </label>
+                <div className="dsh_notify_rowDesc dsh_notify_modeDesc">{t(option.descKey)}</div>
+              </div>
             ))}
           </div>
           <div className="dsh_notify_scopeGroup">
             <div className="dsh_notify_scopeSubtitle">{t('settings.situations.subagentTitle')}</div>
             <div className="dsh_notify_rowDesc">{t('settings.situations.subagentDesc')}</div>
             {SUBAGENT_GEARS.map(gear => (
-              <label key={gear.value} className={formEnabled ? 'dsh_notify_modeRow' : 'dsh_notify_modeRow dsh_notify_modeRowDisabled'}>
-                <input
-                  type="radio"
-                  name="dsh-notify-subagent-mode"
-                  id={'dsh-notify-subagent-' + gear.value}
-                  disabled={!formEnabled}
-                  checked={settings.subagentMode === gear.value}
-                  onChange={() => {
-                    props.set({ subagentMode: gear.value })
-                  }}
-                />
-                <span className="dsh_notify_modeText">
+              <div key={gear.value} className={formEnabled ? 'dsh_notify_modeRow' : 'dsh_notify_modeRow dsh_notify_modeRowDisabled'}>
+                <label className="dsh_notify_modeHit">
+                  <input
+                    type="radio"
+                    name="dsh-notify-subagent-mode"
+                    id={'dsh-notify-subagent-' + gear.value}
+                    disabled={!formEnabled}
+                    checked={settings.subagentMode === gear.value}
+                    onChange={() => {
+                      props.set({ subagentMode: gear.value })
+                    }}
+                  />
                   <span className="dsh_notify_rowLabel">{t(gear.labelKey)}</span>
-                  <span className="dsh_notify_rowDesc">{t(gear.descKey)}</span>
-                </span>
-              </label>
+                </label>
+                <div className="dsh_notify_rowDesc dsh_notify_modeDesc">{t(gear.descKey)}</div>
+              </div>
             ))}
           </div>
           <ExemptionManager
@@ -586,22 +636,41 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
       </div>
 
       <div className="dsh_notify_card">
-        <div className="dsh_notify_cardTitle">{t('settings.situations.title')}</div>
-        <div className="dsh_notify_cardDesc">{t('settings.situations.desc')}</div>
-        <div className="dsh_notify_subcard">
-          <div className="dsh_notify_subcardTitle">{t('settings.situations.turnTitle')}</div>
-          <div className="dsh_notify_rowDesc">{t('settings.situations.turnDesc')}</div>
-          {OUTCOMES.map(renderSwitch)}
-        </div>
-        <div className="dsh_notify_subcard">
-          <div className="dsh_notify_subcardTitle">{t('settings.situations.pendingTitle')}</div>
-          <div className="dsh_notify_rowDesc">{t('settings.situations.pendingDesc')}</div>
-          {PENDING.map(renderSwitch)}
+        <CardHeading title={t('settings.situations.title')} id="dsh-notify-events" folded={situationsFolded} toggle={toggleSituations} t={t}>
+          <span className="dsh_notify_count">{t('settings.cards.count', {
+            count: String(visibleScenarios.filter(id => id !== 'reminder').length),
+          })}</span>
+          <button type="button" className="dsh_notify_outline" aria-pressed={parallel} onClick={toggleParallel}>
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor">
+              <rect x="1" y="2" width="14" height="12" rx="2" />
+              <path d={parallel ? 'M1 8h14' : 'M8 2v12'} />
+            </svg>
+            {t(parallel ? 'settings.cards.stack' : 'settings.cards.parallel')}
+          </button>
+        </CardHeading>
+        <div hidden={situationsFolded} id="dsh-notify-events" className="dsh_notify_cardBody">
+          <div className="dsh_notify_cardDesc">{t('settings.situations.desc')}</div>
+          <div className="dsh_notify_eventGroups" data-parallel={parallel}>
+            <div className="dsh_notify_subcard">
+              <div className="dsh_notify_subcardTitle">{t('settings.situations.turnTitle')}</div>
+              <div className="dsh_notify_rowDesc">{t('settings.situations.turnDesc')}</div>
+              {OUTCOMES.map(renderSwitch)}
+            </div>
+            <div className="dsh_notify_subcard">
+              <div className="dsh_notify_subcardTitle">{t('settings.situations.pendingTitle')}</div>
+              <div className="dsh_notify_rowDesc">{t('settings.situations.pendingDesc')}</div>
+              {PENDING.map(renderSwitch)}
+            </div>
+          </div>
         </div>
       </div>
 
       <div className="dsh_notify_card">
-        <div className="dsh_notify_cardTitle">{t('settings.customize.title')}</div>
+        <CardHeading title={t('settings.customize.title')} id="dsh-notify-custom" folded={customFolded} toggle={() => {
+          setReminderOpen(false)
+          toggleCustom()
+        }} t={t} />
+        <div id="dsh-notify-custom" hidden={customFolded} className="dsh_notify_cardBody">
         <div className="dsh_notify_cardDesc">{t('settings.customize.desc')}</div>
         {error === null ? null : <div className="dsh_notify_error">{error}</div>}
         <div className="dsh_notify_scenarios">
@@ -945,6 +1014,7 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
             onDelete={(scenario, id) => props.texts.remove(scenario, id)}
           />
         </Collapse>
+        </div>
       </div>
 
     </section>

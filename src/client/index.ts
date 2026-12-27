@@ -29,7 +29,7 @@ import {
   type NotifyDecision,
   scenarioEnabled,
   scenarioSound,
-  viewedSessionSuppressed,
+  sessionInScope,
 } from './decision.ts'
 import { NS, en, zh } from './locales.ts'
 import { fallbackBody } from './scenario-config.ts'
@@ -81,7 +81,7 @@ import { NotifySectionIcon, NotifySettingsSection, type NotifySectionInjected } 
 import { createSettingsStore } from './settings.ts'
 import { createTextStore } from './texts.ts'
 import { adoptStyles } from './styles.ts'
-import { consumeExemptionRound, isExempt } from './exemptions.ts'
+import { consumeExemptionRound, resolveExemption } from './exemptions.ts'
 import { buildSessionChoices, type SessionChoiceData } from './session-choices.ts'
 
 /**
@@ -98,6 +98,7 @@ export const inject = ['sessions', 'slots', 'locale']
  */
 interface SessionRowOrigin {
   readonly origin?: 'subagent'
+  readonly parentId?: string
   readonly displayTitle?: string
   readonly title?: string
   readonly cwd?: string
@@ -162,7 +163,7 @@ export function reminderDelivery(
 ): { desktop: boolean } {
   if (exempt) return { desktop: true }
   if (subagentSilent) return { desktop: false }
-  if (viewedMatch && viewedSessionSuppressed(settings, focused)) return { desktop: false }
+  if (!sessionInScope(settings.viewedSessionMode, viewedMatch, focused)) return { desktop: false }
   return { desktop: true }
 }
 
@@ -288,6 +289,14 @@ export function apply(ctx: ClientContext): void {
     if (sessionId === '') return { session: '', workspace: '', subagent: false }
     const rows = sessions.list.getSnapshot().byId as unknown as Record<string, SessionRowOrigin | undefined>
     return sessionTitleOf(rows[sessionId])
+  }
+
+  // Resolve delivery once per event. A child with its own entry follows that
+  // entry (including live global mode), never its parent's override.
+  function forSession(settings: NotifySettings, state: SessionListState, id: string) {
+    const match = resolveExemption(id, state.byId as unknown as Record<string, SessionRowOrigin>, settings.exemptions)
+    const mode = match?.mode ?? settings.mode
+    return { match, effective: mode === settings.mode ? settings : { ...settings, mode } }
   }
 
   const activate = (sessionId: string): void => {
@@ -466,8 +475,10 @@ export function apply(ctx: ClientContext): void {
       report('pending ' + ask.kind + ' ' + ask.requestId + ' (' + ask.source + ') -> suppressed (subagent question unavailable)')
       return
     }
-    const viewed = viewedSessionIdsOf(sessions.list.getSnapshot() as unknown as { byId: Readonly<Record<string, unknown>> })
-    const exempt = isExempt(settings.exemptions, ask.sessionId)
+    const state = sessions.list.getSnapshot()
+    const viewed = viewedSessionIdsOf(state as unknown as { byId: Readonly<Record<string, unknown>> })
+    const { match, effective } = forSession(settings, state, ask.sessionId)
+    const exempt = match !== undefined
     // The `silent` gear drops a non-exempt child's waits entirely: no toast, and
     // no wait entry either, so its reminder cannot fire later.
     const silencedChild = !exempt && sessionOrigin === 'subagent' && settings.subagentMode === 'silent'
@@ -484,7 +495,7 @@ export function apply(ctx: ClientContext): void {
       return
     }
     const decision = decideNotification({
-      settings,
+      settings: effective,
       trigger: { kind: 'pending', pending: ask.kind },
       sessionId: ask.sessionId,
       ...(sessionOrigin === undefined ? {} : { sessionOrigin }),
@@ -512,14 +523,14 @@ export function apply(ctx: ClientContext): void {
         })
       }
     }
-    const mutedViewed = decision === null && !exempt && viewed.has(ask.sessionId)
-      && viewedSessionSuppressed(settings, focused)
+    const mutedViewed = decision === null && !exempt
+      && !sessionInScope(settings.viewedSessionMode, viewed.has(ask.sessionId), focused)
     const delivery = decision === null
       ? (silencedChild ? 'suppressed (subagent silent)' : mutedViewed ? 'suppressed (viewed session)' : 'suppressed')
-      : isSoundOnly(settings) ? 'sound-only' : 'toast'
+      : isSoundOnly(effective) ? 'sound-only' : 'toast'
     report('pending ' + where + ' focused=' + String(focused) + ' -> ' + delivery)
     if (decision === null) return
-    deliver(settings, decision, {
+    deliver(effective, decision, {
       sessionId: ask.sessionId,
       body: ask.summary,
       tag: pendingTag(ask.sessionId, ask.requestId),
@@ -577,16 +588,13 @@ export function apply(ctx: ClientContext): void {
     const focused = isFocused()
     // The viewed set comes straight from DSH's `mainView` retention on the
     // session list. That one source covers sidebar clicks, launch restoration,
-    // new sessions/workspaces, subagent addresses and archive/clear. Other
-    // sessions still notify while DSH is focused; the viewed mode governs only
-    // the one session currently shown.
+    // new sessions/workspaces, subagent addresses and archive/clear.
     const viewed = viewedSessionIdsOf(state as unknown as { byId: Readonly<Record<string, unknown>> })
     let exemptions = settings.exemptions
     for (const id of state.ids) {
       const summary = state.byId[id]
       if (summary === undefined) continue
       const isViewedSession = viewed.has(id)
-      const sessionExempt = isExempt(exemptions, id)
       const sessionOrigin = (summary as unknown as SessionRowOrigin).origin
       const projection = summary.projectionValues?.[NOTIFY_PROJECTION_KEY]
       // The projection unit reuses its view reference while nothing it folds
@@ -595,6 +603,8 @@ export function apply(ctx: ClientContext): void {
       // rows this plugin does not read).
       if (lastProjection.has(id) && lastProjection.get(id) === projection) continue
       lastProjection.set(id, projection)
+      const { match, effective } = forSession(settings, state, id)
+      const sessionExempt = match !== undefined
       // The cheap shape is the whole comparison key. Building the pending id
       // list and the workspace name for every session on every tick was the
       // bulk of this loop's work, and neither is needed until something changed
@@ -628,7 +638,7 @@ export function apply(ctx: ClientContext): void {
         const decision = reason === undefined
           ? null
           : decideNotification({
-            settings,
+            settings: effective,
             trigger: { kind: 'turn', reason },
             sessionId: id,
             ...(sessionOrigin === undefined ? {} : { sessionOrigin }),
@@ -640,15 +650,15 @@ export function apply(ctx: ClientContext): void {
             recent,
           })
         const mutedSubagent = decision === null && !sessionExempt && sessionOrigin === 'subagent'
-        const mutedViewed = decision === null && !sessionExempt && isViewedSession
-          && viewedSessionSuppressed(settings, focused)
+        const mutedViewed = decision === null && !sessionExempt
+          && !sessionInScope(settings.viewedSessionMode, isViewedSession, focused)
         const delivery = decision === null
           ? (mutedSubagent ? 'suppressed (subagent ' + settings.subagentMode + ')' : mutedViewed ? 'suppressed (viewed session)' : 'suppressed')
-          : isSoundOnly(settings) ? 'sound-only' : 'toast'
+          : isSoundOnly(effective) ? 'sound-only' : 'toast'
         report('turn ' + String(projection.turn) + ' reason=' + String(reason)
           + ' focused=' + String(focused) + ' -> ' + delivery)
         if (decision !== null) {
-          deliver(settings, decision, {
+          deliver(effective, decision, {
             sessionId: id,
             row: summary as unknown as SessionRowOrigin,
             body: projection.body,
@@ -661,12 +671,10 @@ export function apply(ctx: ClientContext): void {
       // Exemption rounds count finished turns, not delivered toasts: consume for
       // every newly observed turn (even if stale, or its reason is not a
       // notifiable one), and by how many turns the projection advanced.
-      if (sessionExempt && projection !== undefined && advanced.fresh && previousTurn !== undefined) {
+      if (match?.sessionId === id && projection !== undefined && advanced.fresh && previousTurn !== undefined) {
         const completed = projection.turn - previousTurn
         if (completed > 0) {
-          const nextExemptions = consumeExemptionRound(exemptions, id, completed)
-          exemptions = nextExemptions
-          store.update({ exemptions: nextExemptions })
+          exemptions = consumeExemptionRound(exemptions, id, completed)
         }
       }
 
@@ -681,6 +689,7 @@ export function apply(ctx: ClientContext): void {
         const seeded = new Set<string>()
         for (const entry of pending) {
           seeded.add(entry.requestId)
+          if (sessionOrigin === 'subagent' && entry.kind === 'question') continue
           const key = waitKey(id, entry.requestId)
           if (resumeWait(key)) continue
           waits.set(key, {
@@ -733,6 +742,9 @@ export function apply(ctx: ClientContext): void {
       }
       knownPending.set(id, previous)
     }
+
+    // Publish counters only after every row saw the same final exempt round.
+    if (exemptions !== settings.exemptions) store.update({ exemptions })
 
     // Drop state for sessions that are gone, but only when the id set actually
     // changed: a streaming publish keeps the same ids and used to pay four map
@@ -861,14 +873,17 @@ export function apply(ctx: ClientContext): void {
     const settings = store.getSnapshot()
     const now = Date.now()
     const focused = isFocused()
-    const viewed = viewedSessionIdsOf(sessions.list.getSnapshot() as unknown as { byId: Readonly<Record<string, unknown>> })
+    const state = sessions.list.getSnapshot()
+    const viewed = viewedSessionIdsOf(state as unknown as { byId: Readonly<Record<string, unknown>> })
     for (const due of dueReminders([...waits.values()], settings, now)) {
       const wait = waits.get(due.key)
       if (wait === undefined) continue
       // A child switched to `silent` after its wait was tracked is muted; a
       // foreground-gated or always-muted viewed session keeps its reminder
       // unconsumed until it can actually be delivered.
-      const exempt = isExempt(settings.exemptions, due.sessionId)
+      if (due.kind === 'question' && isSubagentSession(due.sessionId)) continue
+      const { match, effective } = forSession(settings, state, due.sessionId)
+      const exempt = match !== undefined
       const subagentSilent = !exempt && settings.subagentMode === 'silent' && isSubagentSession(due.sessionId)
       const viewedMatch = viewed.has(due.sessionId)
       const { desktop: desktopFires } = reminderDelivery(
@@ -882,7 +897,7 @@ export function apply(ctx: ClientContext): void {
       waits.set(due.key, { ...wait, reminded: true, lastRemindedAt: now })
       // Use the pre-update wait to decide whether this is the first reminder.
       const sticky = settings.reminderMode === 'sticky' && !wait.reminded
-      deliver(settings, { scenario: 'reminder', sound: scenarioSound(settings, 'reminder') }, {
+      deliver(effective, { scenario: 'reminder', sound: scenarioSound(effective, 'reminder') }, {
         sessionId: due.sessionId,
         body: wait.summary,
         tag: reminderTag(due.sessionId, due.requestId) + (sticky ? '-s' : ''),

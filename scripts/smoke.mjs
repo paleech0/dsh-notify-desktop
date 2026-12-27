@@ -46,6 +46,11 @@ const checks = [
   ['client: custom-sound copy removed from setup intro', !client.includes('或下方「自定义音效」里导入的文件') && !client.includes('imported under "Custom sounds"')],
   ['client: budgeted title fields', client.includes('{类型}{会话} · {工作区} · {状态}') && client.includes('....')],
   ['client: subagent title prefix', client.includes('子代理 · ') && client.includes('Subagent · ')],
+  ['client: clarified scope and exemption copy', client.includes('每跑完一轮扣 1 轮，不管这一轮有没有发提醒') && client.includes('总开关和通知情况开关仍然对其生效') && client.includes('子代理同时受上方会话范围与下方勾选的通知情况等多项设置的约束。') && client.includes('同时豁免该会话派出的子代理') && client.includes('同时豁免多级子代理') && client.includes('上述子代理沿用此处设定的通知形式；另有单独豁免的子代理除外。仅父会话完成一轮时扣减 1 轮。')],
+  ['client: clarified English copy', client.includes('whether or not a notification went out') && client.includes('multiple settings: the session scope above') && client.includes('The previous version’s setting is still in effect.') && client.includes('Also exempt multi-level subagents')],
+  ['client: exemption delivery label and subagent section', client.includes('dsh_notify_exemptModeLabel') && client.includes('dsh_notify_exemptChildrenTitle')],
+  ['client: compact radio hit area', client.includes('dsh_notify_modeHit') && client.includes('dsh_notify_modeDesc')],
+  ['client: list format hint removed', !client.includes('列表格式：会话名') && !client.includes('Row format: session name')],
   // The bundle keeps the quotes escaped inside its string literals.
   ['host: reminder-scenario toast', host.includes('scenario=\\"reminder\\"') && host.includes('<actions><action content=')],
   ['host: transcode names its format', host.includes('pcm_s16le -f wav $partial')],

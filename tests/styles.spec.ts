@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { cssText } from '../src/client/styles.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const sources = ['SettingsSection.tsx', 'SoundPicker.tsx', 'TextPicker.tsx', 'TextManager.tsx']
+const sources = ['SettingsSection.tsx', 'ExemptionManager.tsx', 'SoundPicker.tsx', 'TextPicker.tsx', 'TextManager.tsx']
 
 /**
  * Every `dsh_notify_*` class the components can put on an element.
@@ -34,6 +34,25 @@ describe('settings stylesheet', () => {
     expect(missing).toEqual([])
   })
 
+  it('groups each exemption as a card and keeps radio hit areas compact', () => {
+    const block = (selector: string): string => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      return cssText.match(new RegExp(escaped + '\\s*\\{([^}]*)\\}'))?.[1] ?? ''
+    }
+    const row = block('.dsh_notify_exemptRow')
+    expect(row).toContain('border:')
+    expect(row).toContain('border-radius:')
+    const listGap = Number(block('.dsh_notify_exemptList').match(/gap:\s*(\d+)px/)?.[1] ?? 0)
+    expect(listGap).toBeGreaterThanOrEqual(8)
+    const children = block('.dsh_notify_children')
+    expect(children).toContain('border-left')
+    expect(children).toContain('padding-left')
+    expect(cssText).toContain('.dsh_notify_exemptChildrenTitle')
+    expect(cssText).toContain('.dsh_notify_exemptModeLabel')
+    expect(block('.dsh_notify_modeHit')).toMatch(/width:\s*fit-content/)
+    expect(block('.dsh_notify_modeHit')).toContain('cursor: pointer')
+    expect(block('.dsh_notify_modeDesc')).toContain('margin-left')
+  })
   it('keeps the delay field and the reminder-style popover on one control column', () => {
     // The delay box and the reminder-style picker sit in one column and must
     // read as the same kind of control.
@@ -69,4 +88,13 @@ describe('settings stylesheet', () => {
     }
     expect(block('.dsh_notify_card .dsh_notify_pickerOption.is-selected')).toContain('var(--dsw-alias-interactive-bg-active')
   })
+})
+
+it('fits both situation groups in the 530px desktop panel and stacks in a narrow one', () => {
+  const rule = cssText.match(/\.dsh_notify_eventGroups\[data-parallel='true'\]\s*\{([^}]+)\}/)?.[1]
+  expect(rule).toContain('repeat(auto-fit')
+  const minimum = Number(rule?.match(/min\(100%,\s*(\d+)px\)/)?.[1])
+  const gap = Number(cssText.match(/\.dsh_notify_eventGroups\s*\{[^}]*gap:\s*(\d+)px/)?.[1])
+  expect(2 * minimum + gap).toBeLessThanOrEqual(530)
+  expect(2 * minimum + gap).toBeGreaterThan(420)
 })

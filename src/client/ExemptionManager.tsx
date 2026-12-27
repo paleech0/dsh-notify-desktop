@@ -6,10 +6,10 @@
  * (or refresh) its exemption. Inside a workspace, main sessions are listed as
  * top-level rows and their subagents follow indented, grouped under the root.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { usePickerDismiss } from './use-picker-dismiss.ts'
 import type { ReactElement } from 'react'
-import type { NotifySettings, SessionExemption } from '../types.ts'
+import { NOTIFY_MODES, type NotifyMode, type NotifySettings, type SessionExemption } from '../types.ts'
 import type { NotifyKey } from './locales.ts'
 import {
   DEFAULT_EXEMPTION_ROUNDS,
@@ -96,6 +96,105 @@ function orderedForView(list: readonly SessionChoice[]): SessionChoice[] {
   return out
 }
 
+type ModeChoice = NotifyMode | undefined
+
+/** Match the themed popovers used elsewhere in the plugin. */
+function ModePicker({ mode, disabled, t, onChange }: {
+  mode: ModeChoice
+  disabled: boolean
+  t: ExemptionManagerProps['t']
+  onChange: (value: ModeChoice) => void
+}): ReactElement {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const close = () => setOpen(false)
+  usePickerDismiss(open, root, close)
+  useEffect(() => { if (disabled) setOpen(false) }, [disabled])
+  const label = (value: ModeChoice) => t(value === undefined ? 'settings.exemptions.follow' : `settings.mode.${value}`)
+  return (
+    <div ref={root} className="dsh_notify_picker dsh_notify_exemptMode"
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) close() }}
+      onKeyDown={event => {
+        if (open && event.key === 'Escape') {
+          event.stopPropagation()
+          close()
+          trigger.current?.focus()
+        }
+      }}>
+      <button type="button" ref={trigger} className="dsh_notify_pickerTrigger" disabled={disabled}
+        aria-label={t('settings.mode.label') + ' · ' + label(mode)} aria-expanded={open} onClick={() => setOpen(!open)}>
+        {label(mode)}
+        <span className="dsh_notify_pickerCaretSmall" data-open={open} aria-hidden="true" />
+      </button>
+      {open && <div className="dsh_notify_pickerPanel" role="group" aria-label={t('settings.mode.label')}>
+        {[undefined, ...NOTIFY_MODES].map(value => (
+          <button type="button" key={value ?? 'global'} aria-pressed={value === mode}
+            className={'dsh_notify_pickerOption' + (value === mode ? ' is-selected' : '')}
+            onClick={() => {
+              onChange(value)
+              close()
+              trigger.current?.focus()
+            }}>
+            {label(value)}
+          </button>
+        ))}
+      </div>}
+    </div>
+  )
+}
+
+function ModeField({ mode, disabled, t, onChange }: {
+  mode: ModeChoice
+  disabled: boolean
+  t: ExemptionManagerProps['t']
+  onChange: (value: ModeChoice) => void
+}): ReactElement {
+  return (
+    <span className="dsh_notify_exemptModeField">
+      <span className="dsh_notify_exemptModeLabel">{t('settings.mode.label')}</span>
+      <ModePicker mode={mode} disabled={disabled} t={t} onChange={onChange} />
+    </span>
+  )
+}
+
+function ChildControls({ entry, disabled, t, onChange }: {
+  entry: SessionExemption
+  disabled: boolean
+  t: ExemptionManagerProps['t']
+  onChange: (next: SessionExemption) => void
+}): ReactElement {
+  const description = useId()
+  const { children, ...self } = entry
+  const all = children === 'all'
+  return (
+    <div className="dsh_notify_children">
+      <div className="dsh_notify_exemptChildrenTitle">{t('settings.exemptions.childrenTitle')}</div>
+      <label className="dsh_notify_childOption">
+        <input type="checkbox" checked={children !== undefined} disabled={disabled} aria-describedby={description}
+          onChange={event => onChange(event.target.checked ? { ...self, children: 'direct' } : self)} />
+        {t('settings.exemptions.include')}
+      </label>
+      <div className="dsh_notify_childDetails">
+        <div className="dsh_notify_rowDesc" id={description}>
+          {t(children ? 'settings.exemptions.inherit' : 'settings.exemptions.includeOff')}
+        </div>
+        {children && <>
+          <label className="dsh_notify_childOption">
+            {t('settings.exemptions.depth')}
+            <input type="checkbox" className="dsh_notify_switch" role="switch" checked={all} disabled={disabled}
+              aria-describedby={description + '-depth'}
+              onChange={event => onChange({ ...self, children: event.target.checked ? 'all' : 'direct' })} />
+          </label>
+          <div className="dsh_notify_rowDesc" id={description + '-depth'}>
+            {t(all ? 'settings.exemptions.all' : 'settings.exemptions.direct')}
+          </div>
+        </>}
+      </div>
+    </div>
+  )
+}
+
 /**
  * Render active exemptions and the add-session picker.
  * @param props - settings, setter, translator and live picker model.
@@ -110,6 +209,7 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
   /** 'root' | 'ungrouped' | 'ws:<workspaceId>' */
   const [view, setView] = useState('root')
   const [limit, setLimit] = useState(PAGE_SIZE)
+  const [draftMode, setDraftMode] = useState<ModeChoice>()
   const [rounds, setRounds] = useState(String(DEFAULT_EXEMPTION_ROUNDS))
   const root = useRef<HTMLDivElement | null>(null)
   const searchRef = useRef<HTMLInputElement | null>(null)
@@ -121,6 +221,7 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
     setView('root')
     setLimit(PAGE_SIZE)
     setRounds(String(DEFAULT_EXEMPTION_ROUNDS))
+    setDraftMode(undefined)
   }
   const close = (): void => {
     setOpen(false)
@@ -185,8 +286,12 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
     return parent === undefined ? t('settings.exemptions.subagentBadge') : t('settings.exemptions.subagentOf', { parent })
   }
   const choose = (choice: SessionChoice): void => {
-    props.set({ exemptions: addExemption(props.settings.exemptions, choice.id, parsedRounds()) })
+    const entries = addExemption(props.settings.exemptions, choice.id, parsedRounds(), draftMode)
+    props.set({ exemptions: entries })
     close()
+  }
+  const replace = (next: SessionExemption): void => {
+    props.set({ exemptions: props.settings.exemptions.map(entry => entry.sessionId === next.sessionId ? next : entry) })
   }
   const remove = (exemption: SessionExemption): void => {
     props.set({ exemptions: removeExemption(props.settings.exemptions, exemption.sessionId) })
@@ -246,7 +351,6 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
     <div className="dsh_notify_scopeGroup">
       <div className="dsh_notify_scopeSubtitle">{t('settings.scope.exemptTitle')}</div>
       <div className="dsh_notify_rowDesc">{t('settings.scope.exemptDesc')}</div>
-      <div className="dsh_notify_exemptFormatHint">{t('settings.exemptions.formatHint')}</div>
       {props.settings.exemptions.length === 0 ? (
         <div className="dsh_notify_exemptEmpty">{t('settings.exemptions.empty')}</div>
       ) : (
@@ -265,6 +369,10 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
                   <span className="dsh_notify_exemptTag">{metaOf(choice)}</span>
                 )}
                 <span className="dsh_notify_exemptTag">{t('settings.exemptions.remaining', { rounds: String(exemption.roundsLeft) })}</span>
+                <ModeField t={t} disabled={disabled} mode={exemption.mode} onChange={value => {
+                  const { mode, ...rest } = exemption
+                  replace(value === undefined ? rest : { ...rest, mode: value })
+                }} />
                 <button
                   type="button"
                   className="dsh_notify_iconButton dsh_notify_danger"
@@ -276,6 +384,8 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
                 >
                   {t('settings.exemptions.remove')}
                 </button>
+                {choice?.isSubagent === false && <ChildControls
+                  entry={exemption} t={t} disabled={disabled} onChange={replace} />}
               </div>
             )
           })}
@@ -344,6 +454,7 @@ export function ExemptionManager(props: ExemptionManagerProps): ReactElement {
                 }}
               />
               <span className="dsh_notify_exemptTag">{t('settings.exemptions.roundsUnit')}</span>
+              <ModeField t={t} disabled={disabled} mode={draftMode} onChange={setDraftMode} />
             </div>
             {searching ? (
               <>

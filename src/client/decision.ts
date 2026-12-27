@@ -10,7 +10,7 @@
  * Every toast also carries its situation, which is what the per-situation sound
  * and popup-text choices are keyed by.
  */
-import type { NotifyReason, NotifySettings, PendingKind, SoundId } from '../types.ts'
+import type { NotifyReason, NotifySettings, PendingKind, SoundId, ViewedSessionMode } from '../types.ts'
 import type { NotifyScenario } from '../scenarios.ts'
 import { OUTCOMES, PENDING, SCENARIOS } from './scenario-config.ts'
 
@@ -89,15 +89,15 @@ export function subagentMuted(settings: NotifySettings, trigger: NotifyTrigger):
   return trigger.kind === 'turn'
 }
 
-/**
- * Whether the viewed-session rule mutes the session currently on screen.
- * @param settings - the live settings.
- * @param focused - whether DSH's window is the foreground/focused one.
- * @returns true when a viewed session should not toast in this state.
- */
-export function viewedSessionSuppressed(settings: NotifySettings, focused: boolean): boolean {
-  if (settings.viewedSessionMode === 'never') return true
-  return settings.viewedSessionMode === 'background' && focused
+/** Use main-view membership even in the background. Legacy never muted only that row. */
+export function sessionInScope(mode: ViewedSessionMode, isCurrent: boolean, focused: boolean): boolean {
+  switch (mode) {
+    case 'always': return true
+    case 'none': return false
+    case 'current': return isCurrent
+    case 'never': return !isCurrent
+    case 'background': return !(isCurrent && focused)
+  }
 }
 
 /** A decision to show one toast. */
@@ -166,7 +166,7 @@ export function decideNotification(input: DecisionInput): NotifyDecision | null 
     // Only the session DSH currently shows in its main view counts as viewed;
     // other sessions still notify while DSH is focused — they are not on screen.
     const viewed = input.viewedSessionIds?.has(input.sessionId) === true
-    if (viewed && viewedSessionSuppressed(settings, input.focused)) return null
+    if (!sessionInScope(settings.viewedSessionMode, viewed, input.focused)) return null
   }
   const window = input.dedupeWindowMs ?? DEDUPE_MS
   const seenAt = input.recent.get(input.dedupeKey)

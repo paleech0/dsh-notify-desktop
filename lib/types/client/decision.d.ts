@@ -10,7 +10,7 @@
  * Every toast also carries its situation, which is what the per-situation sound
  * and popup-text choices are keyed by.
  */
-import type { NotifyReason, NotifySettings, PendingKind, SoundId } from '../types.ts';
+import type { NotifyReason, NotifySettings, PendingKind, SoundId, ViewedSessionMode } from '../types.ts';
 import type { NotifyScenario } from '../scenarios.ts';
 /** The de-duplication window: two identical signals inside it collapse into one. */
 export declare const DEDUPE_MS = 3000;
@@ -68,13 +68,8 @@ export declare function isSoundOnly(settings: NotifySettings): boolean;
  * @returns true when the signal must not become a toast.
  */
 export declare function subagentMuted(settings: NotifySettings, trigger: NotifyTrigger): boolean;
-/**
- * Whether the viewed-session rule mutes the session currently on screen.
- * @param settings - the live settings.
- * @param focused - whether DSH's window is the foreground/focused one.
- * @returns true when a viewed session should not toast in this state.
- */
-export declare function viewedSessionSuppressed(settings: NotifySettings, focused: boolean): boolean;
+/** Use main-view membership even in the background. Legacy never muted only that row. */
+export declare function sessionInScope(mode: ViewedSessionMode, isCurrent: boolean, focused: boolean): boolean;
 /** A decision to show one toast. */
 export interface NotifyDecision {
     /** The situation the signal belongs to. */

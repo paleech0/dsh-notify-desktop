@@ -4,6 +4,24 @@ All notable changes to this plugin are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.5] - 2026-12-27
+
+### Added
+
+- Choose which sessions can notify you, including just the open session in the background or only the sessions you exempt.
+- Set a delivery mode for each temporary exemption. Include direct or nested subagents without spending the parent's turns on them.
+- Open GitHub or report an issue from Settings. Check the situation count, view both groups side by side and collapse the two lower cards independently.
+
+### Changed
+
+- Allow DSH desktop `0.4.0-rc.1` alongside the existing 0.3 range and `0.4.0-alpha.2`. See the [RC.1 verification record](docs/acceptance/2026-12-27-dsh-0.4.0-rc.1-compat.md).
+- Preserve the previous rule for users who muted only the open session in both foreground and background.
+- Clarify the settings copy, narrow radio hit areas to the circle and title, give each temporary exemption its own card with indented subagent controls, add visible Delivery mode labels and drop the row-format hint.
+
+### Fixed
+
+- Suppress reminders for unanswerable subagent questions already pending when the plugin loads.
+
 ## [0.4.2] - 2026-12-26
 
 ### Added

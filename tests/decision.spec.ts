@@ -261,3 +261,21 @@ describe('policy combination', () => {
     expect(decideNotification(input({ ...exempt, settings: settings({ notifyCompleted: false }) }))).toBeNull()
   })
 })
+
+it('filters every session by scope and only lets exemptions bypass session-level rules', () => {
+  for (const [mode, expected] of [
+    ['background', [false, true, true, true]], ['always', [true, true, true, true]],
+    ['never', [false, false, true, true]], ['none', [false, false, false, false]],
+    ['current', [true, true, false, false]],
+  ] as const) {
+    const opts = settings({ viewedSessionMode: mode })
+    expect(['s1', 'other'].flatMap(id => [true, false].map(focused =>
+      decideNotification(input({ settings: opts, viewedSessionIds: viewed(id), focused })) !== null))).toEqual(expected)
+  }
+  const opts = settings({ viewedSessionMode: 'none', subagentMode: 'silent' })
+  const child = input({ sessionOrigin: 'subagent', sessionExempt: true, settings: opts })
+  expect(decideNotification(child)).not.toBeNull()
+  expect(decideNotification({ ...child, settings: { ...opts, enabled: false } })).toBeNull()
+  expect(decideNotification({ ...child, settings: { ...opts, notifyCompleted: false } })).toBeNull()
+  expect(decideNotification(input({ settings: settings({ viewedSessionMode: 'current' }), sessionId: '' }))).toBeNull()
+})

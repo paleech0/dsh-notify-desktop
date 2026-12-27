@@ -9,6 +9,7 @@ import { NotifySettingsSection, type NotifySectionProps } from '../src/client/Se
 import { EMPTY_SESSION_CHOICES, buildSessionChoices } from '../src/client/session-choices.ts'
 import { createTranslator, resolveLanguage } from '../src/client/language.ts'
 import { en, zh } from '../src/client/locales.ts'
+import { adoptStyles, cssText, STYLE_ID } from '../src/client/styles.ts'
 import { createSettingsStore } from '../src/client/settings.ts'
 import type { TextDraft, TextSaveOutcome, TextStore } from '../src/client/texts.ts'
 
@@ -200,8 +201,8 @@ describe('notification settings section', () => {
     // Master, five outcomes and three waiting kinds.
     expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(9)
     expect(container.querySelector('#dsh-notify-silence-mnemon-idle-review')).toBeNull()
-    // Three delivery radios, three viewed-session modes and three subagent gears.
-    expect(container.querySelectorAll('input[type="radio"]')).toHaveLength(9)
+    // Three delivery radios, four session scopes and three subagent gears.
+    expect(container.querySelectorAll('input[type="radio"]')).toHaveLength(10)
     // The session scope sits inside card 1, not as extra cards in card 2.
     const firstCard = container.querySelectorAll('.dsh_notify_card')[0]
     expect(firstCard?.textContent).toContain(zh['settings.scope.title'])
@@ -388,14 +389,14 @@ describe('notification settings section', () => {
     const byId = (id: string): HTMLInputElement => container.querySelector('#' + id) as HTMLInputElement
     // Defaults: background mode, quiet subagent gear.
     expect(byId('dsh-notify-viewed-background').checked).toBe(true)
-    expect(byId('dsh-notify-viewed-never').checked).toBe(false)
+    expect(byId('dsh-notify-viewed-none').checked).toBe(false)
     expect(byId('dsh-notify-viewed-always').checked).toBe(false)
     expect(byId('dsh-notify-subagent-quiet').checked).toBe(true)
     await act(async () => {
-      byId('dsh-notify-viewed-never').click()
+      byId('dsh-notify-viewed-none').click()
       byId('dsh-notify-subagent-all').click()
     })
-    expect(all.store.getSnapshot().viewedSessionMode).toBe('never')
+    expect(all.store.getSnapshot().viewedSessionMode).toBe('none')
     expect(all.store.getSnapshot().subagentMode).toBe('all')
   })
 
@@ -720,6 +721,44 @@ describe('temporary exemptions UI', () => {
     { items: [{ workspaceId: 'w1', title: '项目甲', path: 'E:/proj/alpha', sessionIds: ['s1'] }] },
   )
 
+  it('preselects a mode without changing one-click add, then resets it for the next session', async () => {
+    const data = sampleData()
+    const { container, all } = await render({ sessionChoices: () => data })
+    const add = buttons(container, zh['settings.exemptions.add'])[0]
+    await clickNode(add)
+    const picker = () => container.querySelector<HTMLElement>('.dsh_notify_exemptPicker')!
+    await clickNode(picker().querySelector('.dsh_notify_exemptMode button')!)
+    await clickNode(buttons(picker(), '仅弹窗')[0])
+    await typeInto(picker().querySelector('input[type="search"]')!, '会话甲')
+    await clickNode(picker().querySelector('.dsh_notify_exemptOptionMain')!)
+    expect(all.store.getSnapshot().exemptions).toEqual([{ sessionId: 's1', mode: 'notify', roundsLeft: 3 }])
+    await clickNode(add)
+    expect(picker().querySelector('.dsh_notify_exemptMode')?.textContent).toBe('跟随全局设置')
+  })
+
+  it('edits per-session mode and opt-in depth without resetting the counter', async () => {
+    const data = sampleData()
+    const { container, all } = await render({ sessionChoices: () => data })
+    await act(async () => { all.set({ exemptions: [{ sessionId: 's1', roundsLeft: 2 }, { sessionId: 'child', roundsLeft: 1 }] }) })
+    const row = container.querySelector('.dsh_notify_exemptRow')!
+    const mode = row.querySelector<HTMLButtonElement>('.dsh_notify_exemptMode button')!
+    expect(mode.textContent).toContain('跟随全局设置')
+    await clickNode(mode)
+    await clickNode([...row.querySelectorAll('button')].find(b => b.textContent?.includes('仅提示音')))
+    const include = row.querySelector('input[type="checkbox"]') as HTMLInputElement
+    expect(include.checked).toBe(false)
+    expect(container.querySelectorAll('.dsh_notify_exemptRow input')).toHaveLength(1)
+    await act(async () => { include.click() })
+    expect(all.store.getSnapshot().exemptions[0]?.children).toBe('direct')
+    const depth = row.querySelector('[role="switch"]') as HTMLInputElement
+    expect(depth.checked).toBe(false)
+    expect(document.getElementById(depth.getAttribute('aria-describedby')!)?.textContent).toContain('直接')
+    await act(async () => { depth.click() })
+    expect(all.store.getSnapshot().exemptions[0]).toEqual({ sessionId: 's1', mode: 'sound', children: 'all', roundsLeft: 2 })
+    await act(async () => { include.click() })
+    expect(all.store.getSnapshot().exemptions).toEqual([{ sessionId: 's1', mode: 'sound', roundsLeft: 2 }, { sessionId: 'child', roundsLeft: 1 }])
+  })
+
   it('lists active exemptions with remaining turns and removes them', async () => {
     const data = sampleData()
     const { container, all } = await render({
@@ -729,7 +768,8 @@ describe('temporary exemptions UI', () => {
     await act(async () => {
       all.set({ exemptions: [{ sessionId: 's1', roundsLeft: 2 }, { sessionId: 'gone', roundsLeft: 1 }] })
     })
-    expect(container.textContent).toContain(zh['settings.exemptions.formatHint'])
+    expect(container.querySelector('.dsh_notify_exemptFormatHint')).toBeNull()
+    expect(container.textContent).not.toContain('列表格式')
     expect(container.textContent).toContain('会话甲')
     expect(container.textContent).toContain('剩余 2 轮')
     expect(container.textContent).toContain('当前不可选')
@@ -857,6 +897,102 @@ describe('temporary exemptions UI', () => {
       child?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(all.store.getSnapshot().exemptions).toEqual([{ sessionId: 'child', roundsLeft: 3 }])
+  })
+})
+
+
+describe('compact hit areas and exemption hierarchy', () => {
+  it('keeps radio hit areas to the radio and title, not the description or row blank', async () => {
+    const { container, all } = await render()
+    for (const radio of [...container.querySelectorAll('input[type="radio"]')] as HTMLInputElement[]) {
+      const hit = radio.closest('label')
+      expect(hit?.classList.contains('dsh_notify_modeHit')).toBe(true)
+      expect(hit?.querySelector('.dsh_notify_rowDesc')).toBeNull()
+      const row = radio.closest('.dsh_notify_modeRow')
+      expect(row?.tagName).toBe('DIV')
+      expect(row?.querySelector('.dsh_notify_rowDesc')?.closest('label') ?? null).toBeNull()
+    }
+    const desc = container.querySelector('#dsh-notify-viewed-none')?.closest('.dsh_notify_modeRow')?.querySelector('.dsh_notify_rowDesc') as HTMLElement
+    expect(desc).not.toBeNull()
+    await clickNode(desc)
+    expect(all.store.getSnapshot().viewedSessionMode).toBe('background')
+    const hit = container.querySelector('#dsh-notify-viewed-none')?.closest('label') as HTMLElement
+    await clickNode(hit)
+    expect(all.store.getSnapshot().viewedSessionMode).toBe('none')
+  })
+
+  it('labels the delivery mode picker and nests subagent controls inside each exemption card', async () => {
+    const data = buildSessionChoices(
+      {
+        byId: {
+          s1: { id: 's1', displayTitle: '会话甲', updatedAt: 100 },
+          child: { id: 'child', displayTitle: '子代理乙', origin: 'subagent', parentId: 's1', updatedAt: 120 },
+        },
+      },
+      { items: [{ workspaceId: 'w1', title: '项目甲', path: 'E:/proj/alpha', sessionIds: ['s1'] }] },
+    )
+    const { container, all } = await render({ sessionChoices: () => data, subscribeSessionChoices: () => () => {} } as Partial<NotifySectionProps>)
+    await act(async () => { all.set({ exemptions: [{ sessionId: 's1', roundsLeft: 2 }, { sessionId: 'child', roundsLeft: 1 }] }) })
+    const rows = [...container.querySelectorAll('.dsh_notify_exemptRow')]
+    expect(rows).toHaveLength(2)
+    for (const row of rows) {
+      const field = row.querySelector('.dsh_notify_exemptModeField')
+      expect(field?.querySelector('.dsh_notify_exemptModeLabel')?.textContent).toBe(zh['settings.mode.label'])
+      expect(field?.querySelector('.dsh_notify_exemptMode')).not.toBeNull()
+    }
+    const mainChildren = rows[0]?.querySelector('.dsh_notify_children')
+    expect(mainChildren?.querySelector('.dsh_notify_exemptChildrenTitle')?.textContent).toBe('子代理')
+    expect(rows[1]?.querySelector('.dsh_notify_children')).toBeNull()
+    const add = buttons(container, zh['settings.exemptions.add'])[0]
+    await clickNode(add)
+    const picker = container.querySelector('.dsh_notify_exemptPicker')!
+    const draftField = picker.querySelector('.dsh_notify_exemptModeField')
+    expect(draftField?.querySelector('.dsh_notify_exemptModeLabel')?.textContent).toBe(zh['settings.mode.label'])
+    expect(draftField?.querySelector('.dsh_notify_exemptMode')).not.toBeNull()
+  })
+
+  it('uses the clarified scope, subagent and exemption wording', async () => {
+    const { container } = await render()
+    const text = container.textContent ?? ''
+    expect(text).toContain('DSH 在前台时，你当前打开的那条会话就是「正在查看」；切到别的应用或最小化，就算在后台。')
+    expect(text).toContain('默认。你看着它时不提醒；切到别的应用或最小化后，照常提醒。')
+    expect(text).toContain('连正在看的那条也提醒。子代理仍按下面的设置提醒。')
+    expect(text).toContain('所有会话都不提醒，临时豁免的除外。想全部静音，关掉上面的「启用通知」。')
+    expect(text).toContain('只提醒当前打开的这一条，切到后台或最小化也照常提醒。临时豁免的除外。')
+    expect(text).toContain('子代理同时受上方会话范围与下方勾选的通知情况等多项设置的约束。')
+    expect(text).toContain('子代理跑完或等你确认时，都不提醒，也不催办。')
+    expect(text).toContain('跑完不提醒；需要你确认时照常提醒。')
+    expect(text).toContain('跑完和需要你确认时都提醒。')
+    expect(text).toContain('豁免后，这些会话不受上面的会话范围和子代理设置限制。每跑完一轮扣 1 轮，不管这一轮有没有发提醒；等待确认和催办不扣轮数。扣完自动恢复。总开关和通知情况开关仍然对其生效。')
+    expect(text).not.toContain('列表格式')
+    const add = buttons(container, zh['settings.exemptions.add'])[0]
+    await clickNode(add)
+    const picker = container.querySelector('.dsh_notify_exemptPicker')!
+    expect(picker.textContent).toContain('选中的会话在设定轮数内，不受上面的会话范围和子代理设置限制；扣完自动恢复。')
+    expect(picker.textContent).toContain('每跑完一轮扣 1 轮，不管有没有发提醒')
+    expect(picker.textContent).toContain('通知形式')
+  })
+
+  it('explains subagent inheritance inside an active exemption', async () => {
+    const data = buildSessionChoices(
+      { byId: {
+        s1: { id: 's1', displayTitle: '会话甲', updatedAt: 100 },
+      } },
+      { items: [{ workspaceId: 'w1', title: '项目甲', path: 'E:/proj/alpha', sessionIds: ['s1'] }] },
+    )
+    const { container, all } = await render({ sessionChoices: () => data, subscribeSessionChoices: () => () => {} } as Partial<NotifySectionProps>)
+    await act(async () => { all.set({ exemptions: [{ sessionId: 's1', roundsLeft: 3 }] }) })
+    const row = container.querySelector('.dsh_notify_exemptRow')!
+    expect(row.textContent).toContain('同时豁免该会话派出的子代理')
+    expect(row.textContent).toContain('未勾选时，子代理仍按各自设置提醒。')
+    const include = row.querySelector('input[type="checkbox"]') as HTMLInputElement
+    await act(async () => { include.click() })
+    expect(row.textContent).toContain('上述子代理沿用此处设定的通知形式；另有单独豁免的子代理除外。仅父会话完成一轮时扣减 1 轮。')
+    expect(row.textContent).toContain('同时豁免多级子代理')
+    expect(row.textContent).toContain('仅豁免该会话直接派出的子代理。')
+    const depth = row.querySelector('[role="switch"]') as HTMLInputElement
+    await act(async () => { depth.click() })
+    expect(row.textContent).toContain('同时豁免子代理继续派出的下级子代理。')
   })
 })
 
@@ -1014,4 +1150,80 @@ describe('placeholder insertion in the text editor', () => {
     expect(title.value).toBe('x'.repeat(120))
     expect(container.textContent).toContain(zh['settings.textEditor.insertLimit'])
   })
+})
+
+it('keeps the original cards, exact delivery labels and a temporary legacy notice', async () => {
+  const { container, all } = await render()
+  expect(container.querySelector('#dsh-notify-enabled')?.getAttribute('role')).toBe('switch')
+  expect([...container.querySelectorAll('a')].map(a => a.href)).toEqual([
+    'https://github.com/paleech0/dsh-notify-desktop', 'https://github.com/paleech0/dsh-notify-desktop/issues/new/choose',
+  ])
+  expect(container.querySelector('.dsh_notify_testBlock button svg')).not.toBeNull()
+  expect([...container.querySelectorAll('.dsh_notify_modeBlock label')].map(n => n.textContent))
+    .toEqual(['弹窗 + 提示音', '仅弹窗', '仅提示音'])
+  expect(container.textContent).toContain('默认用于所有会话。临时豁免的会话可以单独选。')
+  expect(container.textContent).toContain('切到别的应用或最小化，就算在后台。')
+  await act(async () => { all.set({ viewedSessionMode: 'never' }) })
+  expect(container.textContent).toContain('当前生效的是旧版留下的设置')
+  expect(container.querySelector('[name="dsh-notify-viewed-session-mode"]:checked')).toBeNull()
+  await act(async () => { container.querySelector<HTMLInputElement>('#dsh-notify-viewed-current')!.click() })
+  expect(container.textContent).not.toContain('当前生效的是旧版留下的设置')
+  expect(all.store.getSnapshot().viewedSessionMode).toBe('current')
+})
+
+it('counts eight scenarios, switches layout and folds each card without losing a text draft', async () => {
+  const { container } = await render()
+  expect(container.textContent).toContain('已选 7 / 8')
+  await clickNode(buttons(container, '并排查看')[0])
+  expect(container.textContent).toContain('上下排列')
+  await act(async () => { container.querySelector<HTMLInputElement>('#dsh-notify-notifyAborted')!.click() })
+  expect(container.textContent).toContain('已选 8 / 8')
+  const editor = await openTextEditor(container)
+  const body = editor.querySelector('textarea')!
+  await typeInto(body, '保留草稿')
+  const folds = buttons(container, '收起').filter(b => b.hasAttribute('aria-controls'))
+  expect(folds).toHaveLength(2)
+  await clickNode(folds[1])
+  expect(body.closest('[hidden]')).not.toBeNull()
+  expect(folds[0]?.getAttribute('aria-expanded')).toBe('true')
+  await clickNode(folds[1])
+  expect(editor.querySelector('textarea')?.value).toBe('保留草稿')
+  await clickNode(folds[0])
+  expect(container.querySelector('.dsh_notify_subcard')?.closest('[hidden]')).not.toBeNull()
+  expect(body.closest('[hidden]')).toBeNull()
+})
+
+it('closes a keyboard-opened picker when the surrounding card collapses', async () => {
+  const { container } = await render()
+  const picker = container.querySelector<HTMLButtonElement>('.dsh_notify_scenarioRow .dsh_notify_pickerTrigger')!
+  const fold = container.querySelector<HTMLButtonElement>('[aria-controls="dsh-notify-custom"]')!
+  await act(async () => { picker.focus(); picker.click() })
+  expect(picker.getAttribute('aria-expanded')).toBe('true')
+  await act(async () => { fold.focus(); fold.click() })
+  expect(picker.getAttribute('aria-expanded')).toBe('false')
+  expect(document.activeElement).toBe(fold)
+})
+
+it('does not count reminder and preserves choices through zero, collapse and language change', async () => {
+  const { container, all } = await render()
+  const checked = container.querySelectorAll<HTMLInputElement>('#dsh-notify-events input:checked')
+  for (const box of checked) await act(async () => { box.click() })
+  expect(container.querySelector('.dsh_notify_count')?.textContent).toBe('已选 0 / 8')
+  expect(scenarioNames(container)).toEqual([])
+  await clickNode(buttons(container, '收起')[0])
+  await act(async () => { all.set({ language: 'en' }) })
+  expect(container.querySelector('#dsh-notify-events')?.hasAttribute('hidden')).toBe(true)
+  expect(container.querySelector('.dsh_notify_count')?.textContent).toBe('0 / 8 selected')
+})
+
+it('refreshes an existing plugin stylesheet after a live reload without duplicating it', () => {
+  const doc = document.implementation.createHTMLDocument()
+  const old = doc.createElement('style')
+  old.id = STYLE_ID
+  old.textContent = '/* previous bundle */'
+  doc.head.appendChild(old)
+  adoptStyles(doc)
+  adoptStyles(doc)
+  expect(doc.querySelectorAll('#' + STYLE_ID)).toHaveLength(1)
+  expect(old.textContent === cssText).toBe(true)
 })

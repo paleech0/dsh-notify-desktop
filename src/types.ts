@@ -203,12 +203,11 @@ export const SUBAGENT_MODES = Object.freeze(['silent', 'quiet', 'all'] as const)
 export type SubagentMode = (typeof SUBAGENT_MODES)[number]
 
 /**
- * How the session open in the main view (the one the user is looking at) is
- * treated. `background`: stay quiet while it is on screen, notify once the
- * user is away; `never`: always mute it; `always`: always notify it like any
- * other session (no duplicate suppression for the viewed session).
+ * Session scope. Background mutes the focused main view, current allows
+ * only that view even after blur. Always and none affect every session.
+ * Legacy never keeps the open session muted even in the background.
  */
-export const VIEWED_SESSION_MODES = Object.freeze(['background', 'never', 'always'] as const)
+export const VIEWED_SESSION_MODES = Object.freeze(['background', 'never', 'always', 'none', 'current'] as const)
 
 /** One viewed-session notification mode. */
 export type ViewedSessionMode = (typeof VIEWED_SESSION_MODES)[number]
@@ -224,6 +223,10 @@ export interface SessionExemption {
   readonly sessionId: string
   /** Further finished turns of this session that stay exempt (1..99). */
   readonly roundsLeft: number
+  /** Omitted to track the live global mode. */
+  readonly mode?: NotifyMode
+  /** Omitted to exempt this session alone. */
+  readonly children?: 'direct' | 'all'
 }
 
 /**

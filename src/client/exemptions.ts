@@ -4,7 +4,8 @@
  * session-level rules (viewed-session mode and the subagent gear); the master
  * switch and the situation switches are checked before these helpers apply.
  */
-import type { SessionExemption } from '../types.ts'
+import type { NotifyMode, SessionExemption } from '../types.ts'
+import type { SessionRowLike } from './session-choices.ts'
 
 /** Rounds a freshly added exemption starts with. */
 export const DEFAULT_EXEMPTION_ROUNDS = 3
@@ -39,7 +40,12 @@ export function clampExemptions(value: unknown): SessionExemption[] {
     const rawRounds = rec['roundsLeft']
     if (typeof rawRounds !== 'number' || !Number.isFinite(rawRounds) || rawRounds <= 0) continue
     seen.add(sessionId)
-    out.push({ sessionId, roundsLeft: Math.min(MAX_EXEMPTION_ROUNDS, Math.max(1, Math.round(rawRounds))) })
+    const { mode, children } = rec
+    out.push({
+      sessionId, roundsLeft: clampRounds(rawRounds),
+      ...(mode === 'both' || mode === 'notify' || mode === 'sound' ? { mode } : {}),
+      ...(children === 'direct' || children === 'all' ? { children } : {}),
+    })
   }
   return out
 }
@@ -58,11 +64,17 @@ export function addExemption(
   exemptions: readonly SessionExemption[],
   sessionId: string,
   rounds: number,
+  mode?: NotifyMode,
 ): SessionExemption[] {
   const id = sessionId.trim()
   if (id === '') return [...exemptions]
   const rest = exemptions.filter(entry => entry.sessionId !== id)
-  return [...rest, { sessionId: id, roundsLeft: clampRounds(rounds) }]
+  const children = exemptions.find(entry => entry.sessionId === id)?.children
+  return [...rest, {
+    sessionId: id, roundsLeft: clampRounds(rounds),
+    ...(mode ? { mode } : {}),
+    ...(children ? { children } : {}),
+  }]
 }
 
 /** Remove one session's exemption. */
@@ -96,4 +108,32 @@ export function consumeExemptionRound(
     if (left > 0) out.push({ ...entry, roundsLeft: left })
   }
   return out
+}
+
+/** Own settings win. Validate the entire delegated chain before trusting an ancestor. */
+export function resolveExemption(
+  sessionId: string,
+  byId: Readonly<Record<string, SessionRowLike | undefined>>,
+  exemptions: readonly SessionExemption[],
+): SessionExemption | undefined {
+  if (!sessionId || exemptions.length === 0) return undefined
+  const active = (id: string) => exemptions.find(entry => entry.sessionId === id && entry.roundsLeft > 0)
+  const own = active(sessionId)
+  if (own || !Object.hasOwn(byId, sessionId)) return own
+  let row = byId[sessionId]
+  if (row?.origin !== 'subagent') return undefined
+  const seen = new Set([sessionId])
+  let inherited: SessionExemption | undefined
+  while (row.origin === 'subagent') {
+    const parent: unknown = row.parentId
+    if (typeof parent !== 'string' || !parent.trim() || seen.has(parent) || !Object.hasOwn(byId, parent)) return undefined
+    row = byId[parent]
+    if (!row) return undefined
+    if (!inherited) {
+      const entry = active(parent)
+      if (entry?.children === 'all' || (entry?.children === 'direct' && seen.size === 1)) inherited = entry
+    }
+    seen.add(parent)
+  }
+  return inherited
 }

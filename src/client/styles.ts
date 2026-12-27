@@ -185,9 +185,10 @@ export const cssText = `
 .dsh_notify_testBlock { display: flex; flex-direction: column; gap: 4px; padding-left: 0; }
 .dsh_notify_modeBlock { display: flex; flex-direction: column; gap: 6px; }
 .dsh_notify_modeLabel { font-weight: 600; font-size: 13px; }
-.dsh_notify_modeRow { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; }
-.dsh_notify_modeRow input[type='radio'] { margin-top: 3px; }
-.dsh_notify_modeText { display: flex; flex-direction: column; gap: 2px; }
+.dsh_notify_modeRow { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.dsh_notify_modeHit { display: inline-flex; align-items: flex-start; gap: 10px; width: fit-content; max-width: 100%; cursor: pointer; }
+.dsh_notify_modeHit input[type='radio'] { margin-top: 3px; }
+.dsh_notify_modeDesc { margin-left: 23px; }
 
 
 /*
@@ -664,6 +665,7 @@ export const cssText = `
 .dsh_notify_modeRowDisabled .dsh_notify_rowDesc {
   opacity: 0.5;
 }
+.dsh_notify_modeRowDisabled .dsh_notify_modeHit { cursor: default; }
 
 /* Card 1: session scope (viewed-session mode, subagent gear, temporary exemptions). */
 .dsh_notify_scopeBlock {
@@ -677,17 +679,17 @@ export const cssText = `
 .dsh_notify_scopeTitle { font-weight: 600; font-size: 14px; letter-spacing: 0.01em; }
 .dsh_notify_scopeGroup { display: flex; flex-direction: column; gap: 6px; }
 .dsh_notify_scopeSubtitle { font-weight: 600; font-size: 12.5px; opacity: 0.95; }
-.dsh_notify_exemptFormatHint { font-size: 11px; line-height: 1.5; opacity: 0.56; margin-top: -2px; }
 .dsh_notify_exemptEmpty { font-size: 12px; opacity: 0.68; padding: 2px 0; }
-.dsh_notify_exemptList { display: flex; flex-direction: column; gap: 4px; }
+.dsh_notify_exemptList { display: flex; flex-direction: column; gap: 10px; }
 .dsh_notify_exemptRow {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 10px;
-  padding: 6px 8px;
-  border-radius: 7px;
-  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.08));
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.24));
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.06));
   font-size: 12px;
 }
 .dsh_notify_exemptRowMain { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
@@ -877,15 +879,104 @@ export const cssText = `
   outline: 2px solid var(--dsw-alias-brand-primary, #6b8afd);
   outline-offset: 2px;
 }
+
+/* Small header actions share a neutral border in both desktop themes. */
+.dsh_notify_tools, .dsh_notify_testBlock .dsh_notify_button, .dsh_notify_outline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dsh_notify_tools { flex-wrap: wrap; min-width: 0; }
+.dsh_notify_links { gap: 8px; margin-bottom: 4px; }
+.dsh_notify_links .dsh_notify_cardTitle { margin-right: 3px; }
+.dsh_notify_cardHead:has(> .dsh_notify_cardTitle) { align-items: center; }
+.dsh_notify_section .dsh_notify_outline {
+  padding: 4px 9px;
+  border: 1px solid rgba(128,128,128,.53);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  color: inherit;
+  background: transparent;
+}
+.dsh_notify_section .dsh_notify_outline:hover { background: rgba(128,128,128,.12); border-color: rgba(128,128,128,.8); }
+.dsh_notify_outline .dsh_notify_pickerCaretSmall { margin: 0 2px; }
+.dsh_notify_count { font-size: 12px; font-variant-numeric: tabular-nums; opacity: .78; margin-right: 3px; }
+.dsh_notify_master { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 3px 12px; font-size: 13px; }
+.dsh_notify_master label { justify-self: start; font-weight: 600; }
+.dsh_notify_master .dsh_notify_rowDesc { grid-column: 1/-1; }
+.dsh_notify_section input.dsh_notify_switch {
+  appearance: none;
+  box-sizing: border-box;
+  cursor: pointer;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  padding: 3px;
+  border-radius: 12px;
+  border: 0;
+  background: #80848b;
+  flex: 0 0 auto;
+}
+.dsh_notify_switch::before {
+  content: '';
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 2px rgba(0,0,0,.16);
+}
+.dsh_notify_section input.dsh_notify_switch:checked { background: var(--dsw-alias-interactive-bg-primary, #3975dc); }
+.dsh_notify_switch:checked::before { transform: translateX(14px); }
+.dsh_notify_switch:disabled { cursor: default; opacity: .5; }
+.dsh_notify_switch:focus-visible, .dsh_notify_outline:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.dsh_notify_legacy { font-size: 12px; border-left: 2px solid currentColor; padding-left: 8px; }
+.dsh_notify_cardBody:not([hidden]) { display: flex; flex-direction: column; gap: 8px; }
+.dsh_notify_cardBody[hidden] { display: none; }
+.dsh_notify_eventGroups { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; }
+.dsh_notify_eventGroups[data-parallel='true'] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 236px), 1fr)); }
+.dsh_notify_eventGroups .dsh_notify_subcard { min-width: 0; overflow-wrap: anywhere; }
+.dsh_notify_children {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 2px 0 0 2px;
+  padding: 6px 8px 4px;
+  padding-left: 14px;
+  border-left: 2px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dsh_notify_exemptChildrenTitle { font-size: 11px; font-weight: 600; opacity: 0.72; margin-bottom: 2px; }
+.dsh_notify_childDetails { padding-left: 22px; }
+.dsh_notify_childOption { display: flex; width: fit-content; gap: 8px; align-items: center; margin: 4px 0; cursor: pointer; }
+.dsh_notify_childOption input:not(.dsh_notify_switch) { margin: 0; }
+.dsh_notify_exemptModeField { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.dsh_notify_exemptModeLabel { font-size: 11px; opacity: 0.72; white-space: nowrap; }
+.dsh_notify_exemptMode { max-width: 100%; }
+.dsh_notify_exemptMode .dsh_notify_pickerTrigger { justify-content: space-between; width: auto; min-width: 126px; max-width: 100%; gap: 12px; }
+.dsh_notify_exemptMode .dsh_notify_pickerPanel { left: 0; right: auto; width: max-content; min-width: 100%; box-sizing: border-box; }
+.dsh_notify_exemptMode .dsh_notify_pickerOption { display: flex; align-items: center; width: 100%; white-space: nowrap; }
+.dsh_notify_exemptRoundsRow .dsh_notify_exemptTag { flex: 1 1 auto; }
+.dsh_notify_exemptRoundsRow .dsh_notify_exemptMode .dsh_notify_pickerPanel { right: 0; left: auto; }
 `
 
 /**
- * Inject the stylesheet once.
+ * Keep one stylesheet and refresh its contents on a live plugin upgrade.
  * @param doc - the document to inject into (defaults to the ambient one).
  */
 export function adoptStyles(doc: Document | undefined = typeof document === 'undefined' ? undefined : document): void {
   if (doc === undefined) return
-  if (doc.getElementById(STYLE_ID) !== null) return
+  const current = doc.getElementById(STYLE_ID)
+  if (current !== null) {
+    if (current.tagName === 'STYLE' && current.textContent !== cssText) current.textContent = cssText
+    return
+  }
   const style = doc.createElement('style')
   style.id = STYLE_ID
   style.textContent = cssText

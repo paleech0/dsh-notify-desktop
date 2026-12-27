@@ -4,7 +4,8 @@
  * session-level rules (viewed-session mode and the subagent gear); the master
  * switch and the situation switches are checked before these helpers apply.
  */
-import type { SessionExemption } from '../types.ts';
+import type { NotifyMode, SessionExemption } from '../types.ts';
+import type { SessionRowLike } from './session-choices.ts';
 /** Rounds a freshly added exemption starts with. */
 export declare const DEFAULT_EXEMPTION_ROUNDS = 3;
 /** The smallest and largest round limits a user may set. */
@@ -26,7 +27,7 @@ export declare function isExempt(exemptions: readonly SessionExemption[], sessio
  * Add or replace one exemption. Re-adding an already exempt session resets its
  * remaining rounds to the newly chosen value.
  */
-export declare function addExemption(exemptions: readonly SessionExemption[], sessionId: string, rounds: number): SessionExemption[];
+export declare function addExemption(exemptions: readonly SessionExemption[], sessionId: string, rounds: number, mode?: NotifyMode): SessionExemption[];
 /** Remove one session's exemption. */
 export declare function removeExemption(exemptions: readonly SessionExemption[], sessionId: string): SessionExemption[];
 /**
@@ -39,3 +40,5 @@ export declare function removeExemption(exemptions: readonly SessionExemption[],
  * @returns the next list (same reference when nothing changed).
  */
 export declare function consumeExemptionRound(exemptions: readonly SessionExemption[], sessionId: string, turns?: number): SessionExemption[];
+/** Own settings win. Validate the entire delegated chain before trusting an ancestor. */
+export declare function resolveExemption(sessionId: string, byId: Readonly<Record<string, SessionRowLike | undefined>>, exemptions: readonly SessionExemption[]): SessionExemption | undefined;

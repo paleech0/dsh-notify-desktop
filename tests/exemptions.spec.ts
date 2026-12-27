@@ -7,6 +7,7 @@ import {
   consumeExemptionRound,
   isExempt,
   removeExemption,
+  resolveExemption,
 } from '../src/client/exemptions.ts'
 import { viewedSessionIdsOf } from '../src/client/runner.ts'
 
@@ -90,4 +91,35 @@ describe('viewedSessionIdsOf', () => {
     expect(viewedSessionIdsOf({ byId: {} } as never).size).toBe(0)
     expect(viewedSessionIdsOf({ byId: { a: { id: 'a', retainedBy: {} } } } as never).size).toBe(0)
   })
+})
+
+it('inherits across validated subagent edges only and prefers the nearest matching record', () => {
+  const root = { sessionId: 'p', roundsLeft: 3, children: 'all', mode: 'sound' } as const
+  const child = { sessionId: 'c', roundsLeft: 1 } as const
+  const byId = { p: {}, c: { origin: 'subagent', parentId: 'p' }, g: { origin: 'subagent', parentId: 'c' } }
+  expect(resolveExemption('c', byId, [root, child])).toBe(child)
+  expect(resolveExemption('g', byId, [root, child])).toBe(root)
+  expect(resolveExemption('g', byId, [{ ...root, children: 'direct' }])).toBeUndefined()
+  expect(resolveExemption('g', { ...byId, c: { parentId: 'p' } }, [root])).toBeUndefined()
+  expect(resolveExemption('g', { ...byId, p: byId.g }, [root])).toBeUndefined()
+  expect(resolveExemption('g', { g: byId.g, c: byId.c }, [root])).toBeUndefined()
+  expect(resolveExemption('c', byId, [{ ...root, roundsLeft: 0 }])).toBeUndefined()
+  expect(clampExemptions([{ ...root, mode: 'broken', children: true }])).toEqual([{ sessionId: 'p', roundsLeft: 3 }])
+})
+
+it('stops at a fork but respects its own opt-in for its delegated children', () => {
+  const rows = { p: {}, fork: { origin: 'fork', parentId: 'p' }, c: { origin: 'subagent', parentId: 'fork' } }
+  const parent = { sessionId: 'p', roundsLeft: 2, children: 'all' } as const
+  const fork = { sessionId: 'fork', roundsLeft: 2, children: 'direct' } as const
+  expect(resolveExemption('fork', rows, [parent])).toBeUndefined()
+  expect(resolveExemption('c', rows, [parent])).toBeUndefined()
+  expect(resolveExemption('c', rows, [parent, fork])).toBe(fork)
+})
+
+it('rejects a broken chain even after finding a match, without losing direct exemptions', () => {
+  const rows = { b: { origin: 'subagent', parentId: 'missing' }, c: { origin: 'subagent', parentId: 'b' } }
+  const match = { sessionId: 'b', roundsLeft: 1, children: 'all' } as const
+  expect(resolveExemption('c', rows, [match])).toBeUndefined()
+  expect(resolveExemption('b', rows, [match])).toBe(match)
+  expect(resolveExemption('c', { ...rows, b: rows.c }, [match])).toBeUndefined()
 })

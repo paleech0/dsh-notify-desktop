@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import type { NotifySettings } from '../types.ts';
+import { type NotifySettings } from '../types.ts';
 import type { NotifyKey } from './locales.ts';
 import { type SessionChoiceData } from './session-choices.ts';
 /** Props of {@link ExemptionManager}. */
