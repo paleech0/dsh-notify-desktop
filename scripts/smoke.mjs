@@ -51,7 +51,7 @@ const checks = [
   ['client: exemption delivery label and subagent section', client.includes('dsh_notify_exemptModeLabel') && client.includes('dsh_notify_exemptChildrenTitle')],
   ['client: compact radio hit area', client.includes('dsh_notify_modeHit') && client.includes('dsh_notify_modeDesc')],
   ['client: per-situation volume popover', client.includes('dsh_notify_volumePanel') && client.includes('dsh_notify_volumeSlider') && client.includes('dsh_notify_volumeDot') && client.includes('右键调节音量') && client.includes('right-click to adjust its volume') && client.includes('右键音效选择框可调节音量') && client.includes('如果想新增情况') && client.includes('Right-click a sound picker to adjust its volume') && client.includes('50% 为默认') && client.includes('Default is 50%')],
-  ['client: separate caches', client.includes('dsh-notify-cache') && client.includes('音量缓存') && client.includes('Volume cache') && client.includes('转换缓存') && client.includes('Transcode cache')],
+  ['client: cache management', client.includes('dsh-notify-cache') && client.includes('缓存管理') && client.includes('Cache management') && client.includes('音量缓存') && client.includes('Volume cache') && client.includes('转换缓存') && client.includes('Transcode cache')],
   ['host and client: separate cache routes', [host, client].every(bundle => bundle.includes('/dsh-notify/sound-cache') && bundle.includes('/dsh-notify/volume-cache'))],
   ['client: list format hint removed', !client.includes('列表格式：会话名') && !client.includes('Row format: session name')],
   // The bundle keeps the quotes escaped inside its string literals.

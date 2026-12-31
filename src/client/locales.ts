@@ -122,14 +122,15 @@ export const zh = {
   'settings.sounds.customEmpty': '还没有自定义音效，展开下方的 自定义音效 以添加音效',
   'settings.sounds.pickerLabel': '选择音效',
 
-  // Volume cache above Custom sounds, transcode cache inside it.
+  // Cache management follows both custom libraries.
+  'settings.cache.title': '缓存管理',
+  'settings.cache.description': '在这里管理通知音效产生的缓存',
   'settings.cache.label': '音量缓存',
   'settings.cache.hint': '播放时保存调过音量的音效副本，静音（0%）和默认音量（50%）除外。',
   'settings.cache.transcode': '转换缓存',
   'settings.cache.transcodeDesc': '非 WAV 音效首次播放时会转成 WAV。清理不影响原音效，需要时会重新转换。',
   'settings.cache.unavailable': '暂时无法读取',
   'settings.cache.empty': '暂无缓存',
-  'settings.cache.count': '{files} 个文件 · {size}',
   'settings.cache.inUse': '占用 {size}（{files} 个文件）',
   'settings.cache.clearing': '清理中…',
   'settings.cache.emptyResult': '缓存已是空的',
@@ -396,6 +397,8 @@ export const en = {
   'settings.sounds.customEmpty': 'No custom sounds yet - expand Custom sounds below to add one',
   'settings.sounds.pickerLabel': 'Choose a sound',
 
+  'settings.cache.title': 'Cache management',
+  'settings.cache.description': 'Manage cached copies of notification sounds.',
   'settings.cache.label': 'Volume cache',
   'settings.cache.hint': 'Playing a sound saves a copy at that volume, except at 0% (muted) or 50% (default).',
   'settings.cache.transcode': 'Transcode cache',
@@ -405,7 +408,6 @@ export const en = {
   'settings.cache.inUse': '{size} used · {files} file(s)',
   'settings.cache.clearing': 'Clearing…',
   'settings.cache.emptyResult': 'The cache is already empty',
-  'settings.cache.count': '{files} file(s) · {size}',
   'settings.cache.clear': 'Clear cache',
   'settings.cache.cleared': 'Cleared {files} cached file(s), freed {size}',
   'settings.cache.failed': 'Clear failed: the host did not answer',

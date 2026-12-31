@@ -224,7 +224,7 @@ export const cssText = `
   align-self: center;
 }
 
-/* The two collapsible libraries. */
+/* Custom libraries and cache management. */
 .dsh_notify_card .dsh_notify_collapse {
   display: flex;
   flex-direction: column;
@@ -262,6 +262,11 @@ export const cssText = `
   white-space: nowrap;
   flex: 0 0 auto;
 }
+.dsh_notify_cacheBlock + .dsh_notify_cacheBlock {
+  border-top: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.16));
+  padding-top: 8px;
+}
+.dsh_notify_cacheBlock .dsh_notify_soundLabel { font-weight: 600; }
 .dsh_notify_cacheBlock .dsh_notify_customControls { flex-wrap: wrap; }
 .dsh_notify_cacheBlock .dsh_notify_button[aria-disabled='true'] {
   opacity: 0.45;

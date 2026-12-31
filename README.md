@@ -9,7 +9,7 @@ Native Windows notifications for the DSH desktop app. When a session finishes, f
 A DSH desktop 0.4.0-rc.2 compatibility and per-situation sound-volume update.
 
 - **Per-situation volume.** Right-click a situation's sound picker to open a small volume popover. Each situation remembers its own volume from 0% to 100% in 5% steps, defaulting to 50%. At 50% playback is unchanged; 100% doubles the previous level, with soft limiting to avoid clipping. The test notification keeps its fixed default sound and level.
-- **Clear the volume cache separately.** Expand **Volume cache** to see how much space adjusted sounds take up and clear them. **Transcode cache** stays under **Custom sounds**.
+- **Cache management.** Expand **Cache management** below **Custom texts** to check and clear the volume and transcode caches separately.
 - **DSH desktop 0.4.0-rc.2 support.** The declared range now covers 0.4.0-alpha.2 through 0.4.0 (`>=0.4.0-alpha.2 <0.4.1-0`) alongside `^0.3.0-rc.1`. No compatibility code changes were needed for RC.2; see the [verification record](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md).
 
 ## What's new in 0.4.5
@@ -132,9 +132,11 @@ What "Send a test notification" raises:
 
 When at least one waiting situation is on, the reminder block below the rows sets how many minutes count as a long wait (default 10) and the reminder style: **Once** (default), **Repeat** every M minutes, or **Stay on screen** until dismissed (the sound plays once). The reminder has its own sound and text row like any other situation.
 
-**Volume cache** sits just above **Custom sounds** and starts collapsed. Play a sound at a different volume and the plugin saves a copy for the next time you use that level. Muting it (0%) or leaving it at the default (50%) skips this cache.
+**Cache management** comes last and starts collapsed. Expand it to see **Volume cache** and **Transcode cache**, each with its own usage and **Clear cache** button.
 
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-customize-en.png" width="620" alt="Card 3, Notification setup: the sound, text and Preview row for each situation, with reminder controls, Volume cache and the Transcode cache inside Custom sounds">
+Play a sound at a different volume and the plugin saves a copy in **Volume cache** for the next time you use that level. Muting it (0%) or leaving it at the default (50%) skips this cache.
+
+<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-customize-en.png" width="620" alt="Card 3, Notification setup: the sound, text and Preview row for each situation, with reminder controls (the screenshot shows the previous cache layout)">
 
 ## Sounds
 
@@ -142,7 +144,7 @@ Three sources: the 20 Windows sounds, the four `.wav` files shipped in `sounds/`
 
 "Add sound…" copies the file into `%LOCALAPPDATA%\dsh-notify\custom`, so the original can move or be deleted afterwards. Accepted formats are `.wav`, `.mp3`, `.m4a`, `.aac`, `.wma`, `.flac`, `.ogg` and `.opus`; deleting a custom sound asks for confirmation inline.
 
-The plugin plays audio through Windows' `SoundPlayer`, which only opens wav; mp3, flac and the rest are transcoded by `ffmpeg` on first play. Open **Custom sounds** to check or clear the **Transcode cache** (roughly 10 MB per minute). Clearing either cache leaves the other one and your sounds intact. Copies are rebuilt as needed. Without ffmpeg nothing breaks: wav files and the shipped sounds still play, other formats stay silent, and the settings page shows a yellow line saying what is missing. Pick whichever is easiest:
+The plugin plays audio through Windows' `SoundPlayer`, which only opens wav; mp3, flac and the rest are transcoded by `ffmpeg` on first play. Open **Cache management** to check or clear the **Transcode cache** (roughly 10 MB per minute). Clearing either cache leaves the other one and your sounds intact. Copies are rebuilt as needed. Without ffmpeg nothing breaks: wav files and the shipped sounds still play, other formats stay silent, and the settings page shows a yellow line saying what is missing. Pick whichever is easiest:
 
 ```powershell
 winget install Gyan.FFmpeg     # recommended
@@ -182,7 +184,7 @@ Set `DSH_NOTIFY_ACTIVATION=off` before starting DSH to opt out. An explicit `DSH
 
 | | |
 |---|---|
-| Verified on | DSH desktop **0.4.0-rc.2** (plugin **0.4.6**, 2026-12-31). Typecheck, 398 tests across 35 files, build and smoke checks passed. Both cache controls were checked in the desktop app in English and Chinese. Cache creation, reuse and independent clearing were verified in isolation. See the [RC.2 record](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md). |
+| Verified on | DSH desktop **0.4.0-rc.2** (plugin **0.4.6**, 2026-12-31). Typecheck, 398 tests across 35 files, build and smoke checks passed. The new **Cache management** layout passed automated UI tests. The desktop screenshots show the previous layout. Cache creation, reuse and independent clearing were verified in isolation. See the [RC.2 record](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md). |
 | Declared range | Retains `^0.3.0-rc.1` and covers the whole 0.4.0 series with `>=0.4.0-alpha.2 <0.4.1-0`. |
 | Platform | Windows desktop profile only; the web profile has no toast channel and is untested |
 
@@ -204,7 +206,7 @@ The `notify` projection is at state version 2. A timed question that is still an
 | `POST /dsh-notify/toast`, `/silence` | Raise one toast; stop the sound that is playing |
 | `POST /dsh-notify/focus` | Raise the window through `dsh://open` |
 | `GET/POST /dsh-notify/sound-library`, `/import-sound`, `/delete-sound` | List the sound folders; import or remove a custom sound |
-| `GET/POST /dsh-notify/sound-cache` | Report or clear the transcode cache under Custom sounds |
+| `GET/POST /dsh-notify/sound-cache` | Report or clear the transcode cache |
 | `GET/POST /dsh-notify/volume-cache` | Report or clear the volume cache |
 | `GET/POST /dsh-notify/text-templates` | Read every saved text; save or delete one |
 | `GET /dsh-notify/questions`, `/foreground`, `POST /dsh-notify/pick-file` | Question queue, OS-level focus answer, Windows file picker |

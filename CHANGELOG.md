@@ -14,7 +14,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 ### Changed
 
 - Cover DSH desktop 0.4.0-alpha.2 through 0.4.0 (`>=0.4.0-alpha.2 <0.4.1-0`) in the compatibility declaration alongside `^0.3.0-rc.1`; DSH desktop 0.4.0-rc.2 needed no compatibility code changes. See the [RC.2 verification record](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md).
-- Add a collapsible Volume cache between the reminder controls and Custom sounds. The Transcode cache stays inside Custom sounds. Each reports and clears only its own files, including unfinished copies.
+- Group Volume cache and Transcode cache under a collapsible Cache management section after Custom texts. Each reports and clears only its own files, including unfinished copies.
 - Simplify README descriptions that repeated what the screenshots already show, without changing the tone or the behavior notes.
 
 ### Compatibility

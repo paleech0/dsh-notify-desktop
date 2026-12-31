@@ -9,7 +9,7 @@
 适配 DSH 桌面端 0.4.0-rc.2，并加入按情况调节音量的功能。
 
 - **按情况调节音量。** 右键点击情况的音效选择器可打开音量浮层。每个情况单独保存音量，范围 0%–100%，步进 5%，默认 50%。50% 保持原有音量，100% 为原来的两倍，并对峰值做软限幅避免破音。测试通知仍使用固定的默认音效和音量。
-- **音量缓存可以单独清理。** 展开「音量缓存」就能查看占用、清理调过音量的副本。「转换缓存」仍在「自定义音效」里。
+- **缓存管理。** 在「自定义文本」下方展开「缓存管理」，就能分别查看和清理音量缓存、转换缓存。
 - **支持 DSH 桌面端 0.4.0-rc.2。** 兼容范围改为覆盖从 0.4.0-alpha.2 到 0.4.0 的版本（`>=0.4.0-alpha.2 <0.4.1-0`），同时保留 `^0.3.0-rc.1`。RC.2 无需改动兼容代码，详见[验收记录](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md)。
 
 ## 0.4.5 更新
@@ -132,9 +132,11 @@
 
 只要有一个等待类情况开着，设置行下方就会显示催办区：等待超过多少分钟算拖太久（默认 10 分钟），以及催办方式——**只提醒一次**（默认）、**反复提醒**（每隔 M 分钟再提醒一次）或**常驻提醒**（通知一直留到关闭，音效只响一次）。超时催办也有自己的音效和文字行。
 
-「自定义音效」上方的**音量缓存**默认收起。调过音量的音效，播放一次就会存一份，下次用同样的音量播放时直接复用。静音（0%）和默认音量（50%）不产生音量缓存。
+最后一项「缓存管理」默认收起。展开后，「音量缓存」和「转换缓存」各有一行占用信息和一个「清理缓存」按钮。
 
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-customize-zh.png" width="620" alt="卡三「通知自定义」：每个情况的音效、文本和预览效果，以及催办设置、音量缓存和自定义音效里的转换缓存">
+调过音量的音效，第一次播放时会存一份到「音量缓存」，下次用同样的音量播放时直接复用。静音（0%）和默认音量（50%）不产生音量缓存。
+
+<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-customize-zh.png" width="620" alt="卡三「通知自定义」：每个情况的音效、文本和预览效果，以及催办设置（图中缓存入口为旧版布局）">
 
 ## 音效
 
@@ -142,7 +144,7 @@
 
 「添加音效…」会把文件复制到 `%LOCALAPPDATA%\dsh-notify\custom`，原文件之后可以随便挪动或删除。支持 `.wav` `.mp3` `.m4a` `.aac` `.wma` `.flac` `.ogg` `.opus`，删除前有行内确认。
 
-插件用 Windows 的 `SoundPlayer` 播放，它只认 wav；mp3、flac 这些格式第一次播放时先用 `ffmpeg` 转成 wav。展开「自定义音效」，就能在「转换缓存」里查看占用（约 10 MB/分钟）和清理。两种缓存可以分开清理，都不影响原音效，需要时会自动生成。没装 ffmpeg 也不会坏：wav 和随插件发布的音效照常可用，其它格式静音，设置页会出现一行黄色提示。装法任选：
+插件用 Windows 的 `SoundPlayer` 播放，它只认 wav；mp3、flac 这些格式第一次播放时先用 `ffmpeg` 转成 wav。转出的文件可以在「缓存管理」的「转换缓存」里查看占用（约 10 MB/分钟）和清理。两种缓存可以分开清理，都不影响原音效，需要时会自动生成。没装 ffmpeg 也不会坏：wav 和随插件发布的音效照常可用，其它格式静音，设置页会出现一行黄色提示。装法任选：
 
 ```powershell
 winget install Gyan.FFmpeg     # 推荐
@@ -182,7 +184,7 @@ scoop install ffmpeg           # 已装 Scoop
 
 | | |
 |---|---|
-| 实测版本 | DSH 桌面端 **0.4.0-rc.2**（插件 **0.4.6**，2026-12-31）。类型检查、35 个文件中的 398 项测试、构建和冒烟检查均通过。实机核对了中英文界面和两处缓存入口，缓存生成、复用和分别清理在隔离环境中验证。详见[验收记录](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md)。 |
+| 实测版本 | DSH 桌面端 **0.4.0-rc.2**（插件 **0.4.6**，2026-12-31）。类型检查、35 个文件中的 398 项测试、构建和冒烟检查均通过。新版「缓存管理」已通过界面自动化测试，实机截图仍为上一版。缓存生成、复用和分别清理在隔离环境中验证。详见[验收记录](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md)。 |
 | 声明范围 | 保留 `^0.3.0-rc.1`，并覆盖整个 0.4.0 系列：`>=0.4.0-alpha.2 <0.4.1-0`。 |
 | 平台 | 仅 Windows 桌面端 profile；web profile 没有 Toast 通道，未验证 |
 
@@ -204,7 +206,7 @@ dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.4.6 --dsh-ve
 | `POST /dsh-notify/toast`、`/silence` | 弹一条通知；停掉正在播放的声音 |
 | `POST /dsh-notify/focus` | 通过 `dsh://open` 把窗口拉回前台 |
 | `GET/POST /dsh-notify/sound-library`、`/import-sound`、`/delete-sound` | 列音效目录、导入和删除自定义音效 |
-| `GET/POST /dsh-notify/sound-cache` | 查询或清理「自定义音效」里的转换缓存 |
+| `GET/POST /dsh-notify/sound-cache` | 查询或清理转换缓存 |
 | `GET/POST /dsh-notify/volume-cache` | 查询或清理音量缓存 |
 | `GET/POST /dsh-notify/text-templates` | 读取全部文本模板；保存或删除一套 |
 | `GET /dsh-notify/questions`、`/foreground`、`POST /dsh-notify/pick-file` | 提问队列、OS 级焦点判定、Windows 选文件框 |

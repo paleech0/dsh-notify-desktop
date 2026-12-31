@@ -114,13 +114,14 @@ export declare const zh: {
     readonly 'settings.sounds.author.reminder': "超时催办";
     readonly 'settings.sounds.customEmpty': "还没有自定义音效，展开下方的 自定义音效 以添加音效";
     readonly 'settings.sounds.pickerLabel': "选择音效";
+    readonly 'settings.cache.title': "缓存管理";
+    readonly 'settings.cache.description': "在这里管理通知音效产生的缓存";
     readonly 'settings.cache.label': "音量缓存";
     readonly 'settings.cache.hint': "播放时保存调过音量的音效副本，静音（0%）和默认音量（50%）除外。";
     readonly 'settings.cache.transcode': "转换缓存";
     readonly 'settings.cache.transcodeDesc': "非 WAV 音效首次播放时会转成 WAV。清理不影响原音效，需要时会重新转换。";
     readonly 'settings.cache.unavailable': "暂时无法读取";
     readonly 'settings.cache.empty': "暂无缓存";
-    readonly 'settings.cache.count': "{files} 个文件 · {size}";
     readonly 'settings.cache.inUse': "占用 {size}（{files} 个文件）";
     readonly 'settings.cache.clearing': "清理中…";
     readonly 'settings.cache.emptyResult': "缓存已是空的";
@@ -370,6 +371,8 @@ export declare const en: {
     'settings.sounds.author.reminder': string;
     'settings.sounds.customEmpty': string;
     'settings.sounds.pickerLabel': string;
+    'settings.cache.title': string;
+    'settings.cache.description': string;
     'settings.cache.label': string;
     'settings.cache.hint': string;
     'settings.cache.transcode': string;
@@ -379,7 +382,6 @@ export declare const en: {
     'settings.cache.inUse': string;
     'settings.cache.clearing': string;
     'settings.cache.emptyResult': string;
-    'settings.cache.count': string;
     'settings.cache.clear': string;
     'settings.cache.cleared': string;
     'settings.cache.failed': string;
