@@ -306,6 +306,58 @@ describe('notification settings section', () => {
     expect(container.querySelector('.dsh_notify_volumePanel')).toBeNull()
   })
 
+  it('shows the playback cache between the reminder and custom sounds, collapsed until expanded', async () => {
+    let infoCalls = 0
+    let clearCalls = 0
+    let files = 2
+    const { container } = await render({
+      cacheInfo: () => {
+        infoCalls += 1
+        return Promise.resolve({ files, bytes: files === 0 ? 0 : 2048 })
+      },
+      clearCache: () => {
+        clearCalls += 1
+        files = 0
+        return Promise.resolve({ files: 2, bytes: 2048 })
+      },
+    } as Partial<NotifySectionProps>)
+    await act(async () => { await Promise.resolve() })
+    const header = container.querySelector('#dsh-notify-cache') as HTMLButtonElement
+    expect(header).not.toBeNull()
+    expect(header.getAttribute('aria-expanded')).toBe('false')
+    expect(header.getAttribute('aria-controls')).toBeNull()
+    expect(header.textContent).toContain(zh['settings.cache.label'])
+    expect(header.textContent).toContain('2')
+    const soundsHeader = container.querySelector('#dsh-notify-sounds')!
+    const reminder = container.querySelector('.dsh_notify_remindBlock')!
+    expect(reminder.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(header.compareDocumentPosition(soundsHeader) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(container.querySelector('.dsh_notify_cacheBlock')).toBeNull()
+    await clickNode(header)
+    expect(header.getAttribute('aria-expanded')).toBe('true')
+    expect(header.getAttribute('aria-controls')).toBe('dsh-notify-cache-body')
+    expect(container.querySelector('#dsh-notify-cache-body')).not.toBeNull()
+    const block = container.querySelector('.dsh_notify_cacheBlock')!
+    expect(block).not.toBeNull()
+    expect(block.textContent).toContain(zh['settings.cache.desc'])
+    expect(block.querySelector('[role="status"]')).toBeNull()
+    expect(infoCalls).toBeGreaterThanOrEqual(2)
+    const clear = buttons(container, zh['settings.cache.clear'])[0]
+    await act(async () => {
+      clear?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(clearCalls).toBe(1)
+    expect(header.textContent).toContain(zh['settings.cache.empty'])
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('已清理 2 个缓存文件')
+    const clearNow = buttons(container, zh['settings.cache.clear'])[0]
+    expect(clearNow?.getAttribute('aria-disabled')).toBe('true')
+    await clickNode(clearNow)
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(zh['settings.cache.emptyResult'])
+  })
+
   it('writes a per-situation sound choice straight through to the store', async () => {
     const { container, all } = await render()
     const row = container.querySelector('.dsh_notify_scenarioRow')
@@ -438,12 +490,12 @@ describe('notification settings section', () => {
     expect(situations).toHaveLength(8)
     for (const box of situations) expect(box.disabled).toBe(true)
     expect((container.querySelector('input[type="number"]') as HTMLInputElement).disabled).toBe(true)
-    // The configuration surfaces stay live: both collapse headers and the add button.
+    // The configuration surfaces stay live: all three collapse headers and the add button.
     const headers = [...container.querySelectorAll('.dsh_notify_collapseHeader')] as HTMLButtonElement[]
-    expect(headers).toHaveLength(2)
+    expect(headers).toHaveLength(3)
     for (const header of headers) expect(header.disabled).toBe(false)
     await act(async () => {
-      headers[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      container.querySelector('#dsh-notify-sounds')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     expect(buttons(container, zh['settings.soundLibrary.add'])[0]?.disabled).toBe(false)
   })

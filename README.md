@@ -129,9 +129,9 @@ What "Send a test notification" raises:
 - Preview uses the sound and text you picked for that situation and the global delivery mode. The default text uses sample values.
 - Unticking a situation only hides its row; its sound, text and volume stay and return when you tick it again.
 
-When at least one waiting situation is on, the reminder block below the rows sets how many minutes count as a long wait (default 10) and the reminder style: **Once** (default), **Repeat** every M minutes, or **Stay on screen** until dismissed (the sound plays once). The reminder has its own sound and text row like any other situation.
+When at least one waiting situation is on, the reminder block below the rows sets how many minutes count as a long wait (default 10) and the reminder style: **Once** (default), **Repeat** every M minutes, or **Stay on screen** until dismissed (the sound plays once). The reminder has its own sound and text row like any other situation. Below it, the collapsible **Playback cache** section reports cached audio and lets you clear it; it holds transcoded non-wav results and volume-scaled copies.
 
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-customize-en.png" width="620" alt="Card 3, Notification setup: the sound, text and Preview row for each situation, with the reminder delay and reminder style below">
+<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-customize-en.png" width="620" alt="Card 3, Notification setup: the sound, text and Preview row for each situation, with the reminder controls and the Playback cache section below">
 
 ## Sounds
 
@@ -139,7 +139,7 @@ Three sources: the 20 Windows sounds, the four `.wav` files shipped in `sounds/`
 
 "Add sound…" copies the file into `%LOCALAPPDATA%\dsh-notify\custom`, so the original can move or be deleted afterwards. Accepted formats are `.wav`, `.mp3`, `.m4a`, `.aac`, `.wma`, `.flac`, `.ogg` and `.opus`; deleting a custom sound asks for confirmation inline.
 
-The plugin plays audio through Windows' `SoundPlayer`, which only opens wav; mp3, flac and the rest are transcoded by `ffmpeg` on first play (the cache lives in Custom sounds → Transcode cache, roughly 10 MB per minute, and can be cleared there). Without ffmpeg nothing breaks: wav files and the shipped sounds still play, other formats stay silent, and the settings page shows a yellow line saying what is missing. Pick whichever is easiest:
+The plugin plays audio through Windows' `SoundPlayer`, which only opens wav; mp3, flac and the rest are transcoded by `ffmpeg` on first play (the cache lives in the Playback cache section above Custom sounds, roughly 10 MB per minute, and can be cleared there). Volume-scaled copies for volumes other than 50% are cached there too. Without ffmpeg nothing breaks: wav files and the shipped sounds still play, other formats stay silent, and the settings page shows a yellow line saying what is missing. Pick whichever is easiest:
 
 ```powershell
 winget install Gyan.FFmpeg     # recommended
@@ -179,7 +179,7 @@ Set `DSH_NOTIFY_ACTIVATION=off` before starting DSH to opt out. An explicit `DSH
 
 | | |
 |---|---|
-| Verified on | DSH desktop **0.4.0-rc.2** (plugin **0.4.6**, 2026-12-31): typecheck, 35 test files / 390 tests, build and smoke are green; the linked build loaded with `fiberPhase: active` and no version exemption; the notifications page, right-click volume popover (default 50%, slider to 80%, reset, Escape dismissal, non-default marker), previews at 80% and 100%, temporary scaled-WAV playback and cleanup, the system-sound host path and the default test notification were verified live ([RC.2 record](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md)). |
+| Verified on | DSH desktop **0.4.0-rc.2** (plugin **0.4.6**, 2026-12-31): typecheck, 35 test files / 393 tests, build and smoke are green; the linked build loaded with `fiberPhase: active` and no version exemption; the notifications page, right-click volume popover (default 50%, slider to 80%, reset, Escape dismissal, non-default marker), previews at 80% and 100%, temporary scaled-WAV playback and cleanup, the system-sound host path and the default test notification were verified live ([RC.2 record](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md)). |
 | Declared range | Retains `^0.3.0-rc.1` and covers the whole 0.4.0 series with `>=0.4.0-alpha.2 <0.4.1-0`. |
 | Platform | Windows desktop profile only; the web profile has no toast channel and is untested |
 
@@ -201,7 +201,7 @@ The `notify` projection is at state version 2. A timed question that is still an
 | `POST /dsh-notify/toast`, `/silence` | Raise one toast; stop the sound that is playing |
 | `POST /dsh-notify/focus` | Raise the window through `dsh://open` |
 | `GET/POST /dsh-notify/sound-library`, `/import-sound`, `/delete-sound` | List the sound folders; import or remove a custom sound |
-| `GET/POST /dsh-notify/sound-cache` | Report or clear the transcode cache |
+| `GET/POST /dsh-notify/sound-cache` | Report or clear the playback cache |
 | `GET/POST /dsh-notify/text-templates` | Read every saved text; save or delete one |
 | `GET /dsh-notify/questions`, `/foreground`, `POST /dsh-notify/pick-file` | Question queue, OS-level focus answer, Windows file picker |
 

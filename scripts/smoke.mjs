@@ -51,13 +51,14 @@ const checks = [
   ['client: exemption delivery label and subagent section', client.includes('dsh_notify_exemptModeLabel') && client.includes('dsh_notify_exemptChildrenTitle')],
   ['client: compact radio hit area', client.includes('dsh_notify_modeHit') && client.includes('dsh_notify_modeDesc')],
   ['client: per-situation volume popover', client.includes('dsh_notify_volumePanel') && client.includes('dsh_notify_volumeSlider') && client.includes('dsh_notify_volumeDot') && client.includes('右键调节音量') && client.includes('right-click to adjust its volume') && client.includes('右键音效选择框可调节音量') && client.includes('如果想新增情况') && client.includes('Right-click a sound picker to adjust its volume') && client.includes('50% 为默认') && client.includes('Default is 50%')],
+  ['client: collapsible playback cache', client.includes('dsh-notify-cache') && client.includes('播放缓存') && client.includes('Playback cache') && client.includes('音量不为 50% 时生成的缩放副本') && client.includes('volume-scaled copies')],
   ['client: list format hint removed', !client.includes('列表格式：会话名') && !client.includes('Row format: session name')],
   // The bundle keeps the quotes escaped inside its string literals.
   ['host: reminder-scenario toast', host.includes('scenario=\\"reminder\\"') && host.includes('<actions><action content=')],
   ['host: transcode names its format', host.includes('pcm_s16le -f wav $partial')],
   ['host: rename route', host.includes('rename-sound')],
   ['host: ffmpeg reported to the client', host.includes('ffmpeg:')],
-  ['host: volume-scaled playback pipeline', host.includes('dsh-notify-gain-') && host.includes('volume scale unavailable')],
+  ['host: volume-scaled playback pipeline', host.includes('-gain') && host.includes('volume scale unavailable')],
   [
     'host: registers the plugin-owned toast identity',
     host.includes('paleech0.dsh-notify-desktop') && host.includes('AppUserModelId') && host.includes('identity verification failed'),

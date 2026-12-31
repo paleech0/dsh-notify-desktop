@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { spawnSync } from 'node:child_process'
-import { AUMID_RESOLVE_LINES, MEDIA_SCRIPT_LINES, TOAST_SCRIPT_LINES, buildToastXml, hostToastTag, planToastAudio } from '../src/index.ts'
+import { AUMID_RESOLVE_LINES, MEDIA_SCRIPT_LINES, TOAST_SCRIPT_LINES, buildToastXml, hostToastTag, planToastAudio, scaledCacheName } from '../src/index.ts'
 
 describe('host toast tag', () => {
   it('hashes a client tag into a deterministic, bounded, path-safe Windows tag', () => {
@@ -50,6 +50,18 @@ describe('host toast volume plan', () => {
     expect(planToastAudio({ event: '', wav: 'C:/sounds/a.wav' }, 500).gain).toBe(2)
     expect(planToastAudio({ event: '', wav: undefined }, 75))
       .toEqual({ event: '', wav: undefined, gain: 1.5, resolveEvent: false })
+  })
+})
+
+describe('volume cache keys', () => {
+  it('keeps one cached wav per source and volume, separate from the transcode cache', () => {
+    const a = scaledCacheName('C:/sounds/a.wav', 75)
+    expect(a).toMatch(/^[0-9a-f]{16}-gain75\.wav$/)
+    expect(scaledCacheName('C:/sounds/a.wav', 75)).toBe(a)
+    expect(scaledCacheName('C:/sounds/a.wav', 100)).not.toBe(a)
+    expect(scaledCacheName('C:/sounds/a.wav', 100)).toMatch(/-gain100\.wav$/)
+    expect(scaledCacheName('C:/sounds/a.wav', 500)).toMatch(/-gain100\.wav$/)
+    expect(a).not.toMatch(/^[0-9a-f]{16}\.wav$/)
   })
 })
 

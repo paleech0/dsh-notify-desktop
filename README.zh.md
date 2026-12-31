@@ -129,9 +129,9 @@
 - 「预览效果」用该情况选好的音效和文字，按全局通知形式响或弹（默认文本按示例值渲染）。
 - 取消勾选只是隐藏该行，已选的音效、文本和音量都保留，重新勾选后恢复。
 
-只要有一个等待类情况开着，设置行下方就会显示催办区：等待超过多少分钟算拖太久（默认 10 分钟），以及催办方式——**只提醒一次**（默认）、**反复提醒**（每隔 M 分钟再提醒一次）或**常驻提醒**（通知一直留到关闭，音效只响一次）。超时催办也有自己的音效和文字行。
+只要有一个等待类情况开着，设置行下方就会显示催办区：等待超过多少分钟算拖太久（默认 10 分钟），以及催办方式——**只提醒一次**（默认）、**反复提醒**（每隔 M 分钟再提醒一次）或**常驻提醒**（通知一直留到关闭，音效只响一次）。超时催办也有自己的音效和文字行。催办区下方是可折叠的「播放缓存」小节，显示缓存占用并可清理；其中保存非 wav 音效的转码结果和音量不为 50% 时的缩放副本。
 
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-customize-zh.png" width="620" alt="卡三「通知自定义」：每个情况的音效、文本和预览效果，以及下方的催办时间与催办方式">
+<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-customize-zh.png" width="620" alt="卡三「通知自定义」：每个情况的音效、文本和预览效果，以及下方的催办设置和播放缓存小节">
 
 ## 音效
 
@@ -139,7 +139,7 @@
 
 「添加音效…」会把文件复制到 `%LOCALAPPDATA%\dsh-notify\custom`，原文件之后可以随便挪动或删除。支持 `.wav` `.mp3` `.m4a` `.aac` `.wma` `.flac` `.ogg` `.opus`，删除前有行内确认。
 
-插件用 Windows 的 `SoundPlayer` 播放，它只认 wav；mp3、flac 这些格式第一次播放时先用 `ffmpeg` 转成 wav（缓存在「自定义音效 → 转换缓存」里，约 10 MB/分钟，可以查看和清理）。没装 ffmpeg 也不会坏：wav 和随插件发布的音效照常可用，其它格式静音，设置页会出现一行黄色提示。装法任选：
+插件用 Windows 的 `SoundPlayer` 播放，它只认 wav；mp3、flac 这些格式第一次播放时先用 `ffmpeg` 转成 wav（缓存在「自定义音效」上方的「播放缓存」里，约 10 MB/分钟，可以查看和清理；音量不为 50% 时的缩放副本也存在这里）。没装 ffmpeg 也不会坏：wav 和随插件发布的音效照常可用，其它格式静音，设置页会出现一行黄色提示。装法任选：
 
 ```powershell
 winget install Gyan.FFmpeg     # 推荐
@@ -179,7 +179,7 @@ scoop install ffmpeg           # 已装 Scoop
 
 | | |
 |---|---|
-| 实测版本 | DSH 桌面端 **0.4.0-rc.2**（插件 **0.4.6**，2026-12-31）：typecheck、35 个测试文件 / 390 个测试、build、smoke 全绿；无需版本豁免，link 副本加载后 `fiberPhase: active`；通知设置页、右键音量浮层（默认 50%、拖到 80%、重置、Esc 关闭、非默认音量标记）、80%/100% 预览、临时缩放 WAV 播放与清理、系统音效宿主播放路径，以及默认测试通知均已实机核对（[验收记录](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md)）。 |
+| 实测版本 | DSH 桌面端 **0.4.0-rc.2**（插件 **0.4.6**，2026-12-31）：typecheck、35 个测试文件 / 393 个测试、build、smoke 全绿；无需版本豁免，link 副本加载后 `fiberPhase: active`；通知设置页、右键音量浮层（默认 50%、拖到 80%、重置、Esc 关闭、非默认音量标记）、80%/100% 预览、临时缩放 WAV 播放与清理、系统音效宿主播放路径，以及默认测试通知均已实机核对（[验收记录](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md)）。 |
 | 声明范围 | 保留 `^0.3.0-rc.1`，并覆盖整个 0.4.0 系列：`>=0.4.0-alpha.2 <0.4.1-0`。 |
 | 平台 | 仅 Windows 桌面端 profile；web profile 没有 Toast 通道，未验证 |
 
@@ -201,7 +201,7 @@ dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.4.6 --dsh-ve
 | `POST /dsh-notify/toast`、`/silence` | 弹一条通知；停掉正在播放的声音 |
 | `POST /dsh-notify/focus` | 通过 `dsh://open` 把窗口拉回前台 |
 | `GET/POST /dsh-notify/sound-library`、`/import-sound`、`/delete-sound` | 列音效目录、导入和删除自定义音效 |
-| `GET/POST /dsh-notify/sound-cache` | 查询或清理转码缓存 |
+| `GET/POST /dsh-notify/sound-cache` | 查询或清理播放缓存 |
 | `GET/POST /dsh-notify/text-templates` | 读取全部文本模板；保存或删除一套 |
 | `GET /dsh-notify/questions`、`/foreground`、`POST /dsh-notify/pick-file` | 提问队列、OS 级焦点判定、Windows 选文件框 |
 

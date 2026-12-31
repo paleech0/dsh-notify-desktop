@@ -14,6 +14,13 @@ export declare function focusDesktopWindow(): void;
 /** The diagnostics route (GET) used while bringing the projection seam up. */
 export declare const DEBUG_ROUTE = "/dsh-notify/debug";
 /**
+ * Cache file name for a volume-scaled playback copy.
+ * @param source - the source sound path.
+ * @param volume - the volume percentage (clamped).
+ * @returns a file name distinct from the baseline transcode entry.
+ */
+export declare function scaledCacheName(source: string, volume: unknown): string;
+/**
  * Rename one imported custom sound, keeping its extension.
  * @param id - the 'custom:<file>' id to rename.
  * @param raw - the new display name the user typed.

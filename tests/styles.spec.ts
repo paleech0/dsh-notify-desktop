@@ -66,6 +66,12 @@ describe('settings stylesheet', () => {
     expect(cssText).not.toContain('.dsh_notify_select')
   })
 
+  it('uses the brand color for the volume slider thumb and keeps cache controls compact', () => {
+    expect(cssText).toMatch(/\.dsh_notify_volumeSlider::-webkit-slider-thumb\s*\{[^}]*background:\s*var\(--dsw-alias-brand-primary/)
+    expect(cssText).toContain(".dsh_notify_cacheBlock .dsh_notify_button[aria-disabled='true']")
+    expect(cssText).toContain('.dsh_notify_volumePanel')
+  })
+
   it('gives an imported sound a name line and an actions line', () => {
     expect(cssText).toContain('.dsh_notify_soundItemMain')
     expect(cssText).toContain('.dsh_notify_soundItemActions')

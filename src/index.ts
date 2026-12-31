@@ -8,7 +8,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
@@ -425,13 +424,20 @@ function wavCachePath(source: string): string {
   return join(soundCacheDir(), key + '.wav')
 }
 
-/** Monotonic suffix so two sounds played at once never share a temp file. */
-let scaledWavCounter = 0
+/**
+ * Cache file name for a volume-scaled playback copy.
+ * @param source - the source sound path.
+ * @param volume - the volume percentage (clamped).
+ * @returns a file name distinct from the baseline transcode entry.
+ */
+export function scaledCacheName(source: string, volume: unknown): string {
+  const key = createHash('sha1').update(source).digest('hex').slice(0, 16)
+  return key + '-gain' + String(clampSoundVolume(volume)) + '.wav'
+}
 
-/** Where one volume-scaled playback copy lives (removed after the player exits). */
-function tempScaledWavPath(): string {
-  scaledWavCounter += 1
-  return join(tmpdir(), 'dsh-notify-gain-' + String(process.pid) + '-' + String(Date.now()) + '-' + String(scaledWavCounter) + '.wav')
+/** Where volume-scaled copies live: one per source path and volume percentage. */
+function scaledCachePath(source: string, volume: unknown): string {
+  return join(soundCacheDir(), scaledCacheName(source, volume))
 }
 
 /**
@@ -492,26 +498,26 @@ function transcodeToWav(source: string, target: string, ffmpeg: string): Promise
   })
 }
 
-/** A prepared volume-scaled wav and the cleanup that removes it. */
-interface ScaledWav {
-  readonly path: string
-  readonly cleanup: () => void
-}
-
 /**
- * Build a gain-adjusted playback copy of one sound.
+ * Build a cached gain-adjusted playback copy of one sound, reusing the
+ * existing file on later plays the same way the transcode cache is reused.
  * @param source - the wav (or media file transcoded first) to scale.
- * @param gain - linear gain relative to the original file.
- * @returns the temporary wav and its cleanup, or null when unavailable.
+ * @param volume - the volume percentage; 50 and 0 are handled by callers.
+ * @returns the cached wav path, or null when it cannot be produced.
  */
-async function prepareScaledWav(source: string, gain: number): Promise<ScaledWav | null> {
+async function prepareScaledWav(source: string, volume: unknown): Promise<string | null> {
+  const volumePercent = clampSoundVolume(volume)
+  const gain = soundVolumeGain(volumePercent)
+  if (gain <= 0 || gain === 1) return null
+  const target = scaledCachePath(source, volumePercent)
+  if (existsSync(target)) return target
   let baseline = source
   if (!source.toLowerCase().endsWith('.wav')) {
     const ffmpeg = findFfmpeg()
     if (ffmpeg === '') return null
-    const cached = await transcodeToWav(source, wavCachePath(source), ffmpeg)
-    if (cached === null) return null
-    baseline = cached
+    const transcoded = await transcodeToWav(source, wavCachePath(source), ffmpeg)
+    if (transcoded === null) return null
+    baseline = transcoded
   }
   let scaled: Uint8Array | null
   try {
@@ -520,17 +526,20 @@ async function prepareScaledWav(source: string, gain: number): Promise<ScaledWav
     return null
   }
   if (scaled === null) return null
-  const path = tempScaledWavPath()
+  const partial = target + '.part'
   try {
-    writeFileSync(path, scaled)
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(partial, scaled)
+    try {
+      renameSync(partial, target)
+    } catch {
+      if (!existsSync(target)) throw new Error('cache rename failed')
+      rmSync(partial, { force: true })
+    }
+    return target
   } catch {
+    rmSync(partial, { force: true })
     return null
-  }
-  return {
-    path,
-    cleanup: () => {
-      rmSync(path, { force: true })
-    },
   }
 }
 
@@ -1222,7 +1231,7 @@ export const MEDIA_SCRIPT_LINES: readonly string[] = [
  * window regaining focus can stop it mid-file, and cap it so a long file never
  * outlives its toast.
  */
-function trackSoundPlayer(child: ChildProcess, cleanup?: () => void): void {
+function trackSoundPlayer(child: ChildProcess): void {
   soundPlayers.add(child)
   const cap = setTimeout(() => {
     try {
@@ -1231,14 +1240,9 @@ function trackSoundPlayer(child: ChildProcess, cleanup?: () => void): void {
       // Already gone; nothing to stop.
     }
   }, SOUND_CAP_MS)
-  let cleaned = false
   const forget = (): void => {
     clearTimeout(cap)
     soundPlayers.delete(child)
-    if (!cleaned) {
-      cleaned = true
-      cleanup?.()
-    }
   }
   child.on('close', forget)
   child.on('error', forget)
@@ -1320,12 +1324,10 @@ async function showHostToast(
     }
   }
   let media = source
-  let cleanup: (() => void) | undefined
   if (media !== undefined && plan.gain !== 1 && plan.gain > 0) {
-    const scaled = await prepareScaledWav(media, plan.gain)
+    const scaled = await prepareScaledWav(media, volume)
     if (scaled !== null) {
-      media = scaled.path
-      cleanup = scaled.cleanup
+      media = scaled
     } else {
       note('volume scale unavailable, playing original: ' + basename(media))
     }
@@ -1385,10 +1387,9 @@ async function showHostToast(
       clientReports.push(new Date().toISOString().slice(11, 19) + ' host-toast spawn failed: ' + String(error))
       while (clientReports.length > REPORT_LIMIT) clientReports.shift()
     })
-    if (media !== undefined) trackSoundPlayer(child, cleanup)
+    if (media !== undefined) trackSoundPlayer(child)
     child.unref()
   } catch (error) {
-    cleanup?.()
     clientReports.push(new Date().toISOString().slice(11, 19) + ' host-toast threw: ' + String(error))
   }
 }
@@ -1514,12 +1515,10 @@ async function playHostSound(chosen: HostSound, volume?: unknown): Promise<void>
   const gain = soundVolumeGain(volume)
   if (gain <= 0) return
   let media = chosen.wav
-  let cleanup: (() => void) | undefined
   if (gain !== 1) {
-    const scaled = await prepareScaledWav(media, gain)
+    const scaled = await prepareScaledWav(media, volume)
     if (scaled !== null) {
-      media = scaled.path
-      cleanup = scaled.cleanup
+      media = scaled
     } else {
       note('volume scale unavailable, playing original: ' + basename(media))
     }
@@ -1544,10 +1543,9 @@ async function playHostSound(chosen: HostSound, volume?: unknown): Promise<void>
     child.on('error', error => {
       note('sound spawn failed: ' + String(error))
     })
-    trackSoundPlayer(child, cleanup)
+    trackSoundPlayer(child)
     child.unref()
   } catch (error) {
-    cleanup?.()
     note('sound spawn threw: ' + String(error))
   }
 }

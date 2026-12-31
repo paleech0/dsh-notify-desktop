@@ -252,9 +252,6 @@ export const cssText = `
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding-top: 10px;
-  margin-top: 4px;
-  border-top: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.16));
 }
 .dsh_notify_card .dsh_notify_soundLabel { font-size: 13px; line-height: 1.4; }
 .dsh_notify_card .dsh_notify_customControls { display: flex; align-items: center; gap: 8px; }
@@ -264,6 +261,10 @@ export const cssText = `
   font-size: 12px;
   white-space: nowrap;
   flex: 0 0 auto;
+}
+.dsh_notify_cacheBlock .dsh_notify_button[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 /* The imported-sound and saved-text lists: one quiet row per entry. */
 .dsh_notify_soundList {
@@ -458,12 +459,12 @@ export const cssText = `
   height: 14px;
   margin-top: -5px;
   border-radius: 999px;
-  background: var(--dsw-alias-bg-layer-1, #fff);
-  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.45));
+  background: var(--dsw-alias-brand-primary, #6b8afd);
+  border: 1px solid var(--dsw-alias-brand-primary, #6b8afd);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-  transition: border-color 120ms ease;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
 }
-.dsh_notify_volumeSlider:hover::-webkit-slider-thumb { border-color: var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.6)); }
+.dsh_notify_volumeSlider:hover::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--dsw-alias-interactive-bg-active, rgba(107, 138, 253, 0.28)); }
 .dsh_notify_volumeSlider:focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary, rgba(77, 107, 254, 0.6));
   outline-offset: 3px;

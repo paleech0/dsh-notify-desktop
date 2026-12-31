@@ -137,6 +137,7 @@ function Collapse(props: {
         className="dsh_notify_collapseHeader"
         id={props.id}
         aria-expanded={props.open}
+        aria-controls={props.open ? props.id + '-body' : undefined}
         onClick={props.onToggle}
       >
         <span className="dsh_notify_pickerCaretSmall" data-open={props.open} aria-hidden="true" />
@@ -146,7 +147,7 @@ function Collapse(props: {
       {props.description === undefined ? null : (
         <div className="dsh_notify_collapseDesc">{props.description}</div>
       )}
-      {props.open ? <div className="dsh_notify_collapseBody">{props.children}</div> : null}
+      {props.open ? <div id={props.id + '-body'} className="dsh_notify_collapseBody">{props.children}</div> : null}
     </div>
   )
 }
@@ -304,6 +305,8 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
   const [error, setError] = useState<string | null>(null)
   const [cache, setCache] = useState<SoundCacheInfo | null>(null)
   const [cacheNote, setCacheNote] = useState<string | null>(null)
+  const [cacheError, setCacheError] = useState(false)
+  const [cacheBusy, setCacheBusy] = useState(false)
   const [library, setLibrary] = useState<SoundLibrary>({ author: [], custom: [], ffmpeg: true })
   const [libraryNote, setLibraryNote] = useState<string | null>(null)
   const [soundConfirm, setSoundConfirm] = useState<string | null>(null)
@@ -312,6 +315,7 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
   const [situationsFolded, toggleSituations] = useLayoutFlag('situationsFolded')
   const [customFolded, toggleCustom] = useLayoutFlag('customFolded')
   const [parallel, toggleParallel] = useLayoutFlag('parallel')
+  const [cacheOpen, setCacheOpen] = useState(false)
   const [soundsOpen, setSoundsOpen] = useState(false)
   const [textsOpen, setTextsOpen] = useState(false)
   const [reminderOpen, setReminderOpen] = useState(false)
@@ -328,7 +332,7 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
   // With the master switch off every delivery control is inert — the mode, the
   // per-situation sound and text pickers, the previews, the test, the reminder
   // delay and the situation switches. Only the configuration surfaces stay live:
-  // the custom-sound library (with its cache) and the custom texts.
+  // the playback cache, the custom-sound library and the custom texts.
   const formEnabled = settings.enabled
 
   useEffect(() => {
@@ -341,6 +345,56 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
   }, [readCache, readLibrary])
 
   usePickerDismiss(reminderOpen, reminderPicker, () => setReminderOpen(false))
+
+  /** Expand or fold the playback cache, refreshing its size when opened. */
+  const toggleCache = (): void => {
+    const next = !cacheOpen
+    setCacheOpen(next)
+    if (next) {
+      void readCache().then(info => {
+        setCache(info)
+      }, () => undefined)
+    }
+  }
+
+  /** Clear the host's playback cache and report the outcome without blocking the UI. */
+  const clearCache = (): void => {
+    if (cacheBusy) return
+    if (cache === null) {
+      setCacheError(true)
+      setCacheNote(t('settings.cache.failed'))
+      return
+    }
+    if (cache.files === 0) {
+      setCacheError(false)
+      setCacheNote(t('settings.cache.emptyResult'))
+      return
+    }
+    setCacheBusy(true)
+    setCacheNote(null)
+    setCacheError(false)
+    void wipeCache().then(result => {
+      if (result === null) {
+        setCacheError(true)
+        setCacheNote(t('settings.cache.failed'))
+        setCacheBusy(false)
+        return
+      }
+      setCacheNote(fmt(t('settings.cache.cleared'), {
+        files: String(result.files),
+        size: formatBytes(result.bytes),
+      }))
+      setCacheBusy(false)
+      setCache({ files: 0, bytes: 0 })
+      void readCache().then(info => {
+        setCache(info)
+      }, () => undefined)
+    }, () => {
+      setCacheError(true)
+      setCacheNote(t('settings.cache.failed'))
+      setCacheBusy(false)
+    })
+  }
 
   /**
    * The display label of one sound id.
@@ -820,6 +874,45 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
         ) : null}
 
         <Collapse
+          id="dsh-notify-cache"
+          title={t('settings.cache.label')}
+          count={cache === null || cache.files === 0
+            ? t('settings.cache.empty')
+            : fmt(t('settings.cache.count'), {
+              files: String(cache.files),
+              size: formatBytes(cache.bytes),
+            })}
+          open={cacheOpen}
+          onToggle={toggleCache}
+        >
+          <div className="dsh_notify_cacheBlock">
+            <div className="dsh_notify_rowDesc">{t('settings.cache.desc')}</div>
+            <div className="dsh_notify_customControls">
+              <span className="dsh_notify_cacheText">
+                {cache === null || cache.files === 0
+                  ? t('settings.cache.empty')
+                  : fmt(t('settings.cache.inUse'), {
+                    files: String(cache.files),
+                    size: formatBytes(cache.bytes),
+                  })}
+              </span>
+              <button
+                type="button"
+                className="dsh_notify_button"
+                aria-disabled={cacheBusy || cache === null || cache.files === 0}
+                aria-busy={cacheBusy}
+                onClick={clearCache}
+              >
+                {cacheBusy ? t('settings.cache.clearing') : t('settings.cache.clear')}
+              </button>
+            </div>
+            {cacheNote === null ? null : (
+              <div role="status" className={cacheError ? 'dsh_notify_warn' : 'dsh_notify_note'}>{cacheNote}</div>
+            )}
+          </div>
+        </Collapse>
+
+        <Collapse
           id="dsh-notify-sounds"
           title={t('settings.soundLibrary.title')}
           description={t('settings.soundLibrary.hint')}
@@ -962,40 +1055,6 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
           )}
           {libraryNote === null ? null : <div className="dsh_notify_note">{libraryNote}</div>}
 
-          <div className="dsh_notify_cacheBlock">
-            <div className="dsh_notify_customControls">
-              <span className="dsh_notify_soundLabel">{t('settings.cache.label')}</span>
-              <span className="dsh_notify_cacheText">
-                {cache === null || cache.files === 0
-                  ? t('settings.cache.empty')
-                  : fmt(t('settings.cache.inUse'), {
-                    files: String(cache.files),
-                    size: formatBytes(cache.bytes),
-                  })}
-              </span>
-              <button
-                type="button"
-                className="dsh_notify_button"
-                onClick={() => {
-                  void wipeCache().then(result => {
-                    if (result === null) {
-                      setCacheNote(t('settings.cache.failed'))
-                      return
-                    }
-                    setCache({ files: 0, bytes: 0 })
-                    setCacheNote(fmt(t('settings.cache.cleared'), {
-                      files: String(result.files),
-                      size: formatBytes(result.bytes),
-                    }))
-                  }, () => undefined)
-                }}
-              >
-                {t('settings.cache.clear')}
-              </button>
-            </div>
-            <div className="dsh_notify_rowDesc">{t('settings.cache.desc')}</div>
-            {cacheNote === null ? null : <div className="dsh_notify_note">{cacheNote}</div>}
-          </div>
         </Collapse>
 
         <Collapse
