@@ -8,7 +8,7 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Added
 
-- Add a per-situation sound-volume popover, opened by right-clicking a situation's sound picker. Each situation stores its own level from 0% to 100% in 5% steps and defaults to 50% (the previous playback level); 100% doubles that level, with soft limiting above full scale.
+- Add a per-situation sound-volume popover, opened by right-clicking a situation's sound picker. Each situation stores its own level from 0% to 100% in 5% steps and defaults to 50% (the previous playback level); 100% doubles that level, with soft limiting above full scale. The Notification setup description names the shortcut.
 - Apply the stored volume to previews, real notifications and sound-only delivery. The test notification keeps its fixed default sound at 50%.
 
 ### Changed

@@ -50,7 +50,7 @@ const checks = [
   ['client: clarified English copy', client.includes('whether or not a notification went out') && client.includes('multiple settings: the session scope above') && client.includes('The previous version’s setting is still in effect.') && client.includes('Also exempt multi-level subagents')],
   ['client: exemption delivery label and subagent section', client.includes('dsh_notify_exemptModeLabel') && client.includes('dsh_notify_exemptChildrenTitle')],
   ['client: compact radio hit area', client.includes('dsh_notify_modeHit') && client.includes('dsh_notify_modeDesc')],
-  ['client: per-situation volume popover', client.includes('dsh_notify_volumePanel') && client.includes('dsh_notify_volumeSlider') && client.includes('dsh_notify_volumeDot') && client.includes('右键调节音量') && client.includes('right-click to adjust its volume') && client.includes('50% 为默认') && client.includes('Default is 50%')],
+  ['client: per-situation volume popover', client.includes('dsh_notify_volumePanel') && client.includes('dsh_notify_volumeSlider') && client.includes('dsh_notify_volumeDot') && client.includes('右键调节音量') && client.includes('right-click to adjust its volume') && client.includes('右键音效选择器可调节音量') && client.includes('Right-click a sound picker to adjust its volume') && client.includes('50% 为默认') && client.includes('Default is 50%')],
   ['client: list format hint removed', !client.includes('列表格式：会话名') && !client.includes('Row format: session name')],
   // The bundle keeps the quotes escaped inside its string literals.
   ['host: reminder-scenario toast', host.includes('scenario=\\"reminder\\"') && host.includes('<actions><action content=')],

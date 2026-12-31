@@ -47,7 +47,7 @@ export const zh = {
 
   // Card 3 — per-situation sound + text, and the two libraries.
   'settings.customize.title': '通知自定义',
-  'settings.customize.desc': '给每个已勾选的情况分别挑选音效和弹窗文本；点「预览效果」马上看/听。没勾的情况不会出现在这里，新增情况请在上面的「选择接收以下哪种情况的通知」里勾选。',
+  'settings.customize.desc': '给每个已勾选的情况分别挑选音效和弹窗文本；点「预览效果」马上看/听；右键音效选择器可调节音量。没勾的情况不会出现在这里，新增情况请在上面的「选择接收以下哪种情况的通知」里勾选。',
   'settings.scenario.sound': '音效',
   'settings.scenario.text': '文本',
   'settings.scenario.preview': '预览效果',
@@ -315,7 +315,7 @@ export const en = {
   'settings.mode.sound': 'Sound only',
 
   'settings.customize.title': 'Notification setup',
-  'settings.customize.desc': 'Pick a sound and a popup text for each situation you enabled; Preview shows and plays it right away. Disabled situations do not appear here; to add one, tick it in the situations card above.',
+  'settings.customize.desc': 'Pick a sound and a popup text for each situation you enabled; Preview shows and plays it right away. Right-click a sound picker to adjust its volume. Disabled situations do not appear here; to add one, tick it in the situations card above.',
   'settings.scenario.sound': 'Sound',
   'settings.scenario.text': 'Text',
   'settings.scenario.preview': 'Preview',
