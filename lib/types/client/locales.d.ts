@@ -42,7 +42,7 @@ export declare const zh: {
     readonly 'settings.mode.notify': "仅弹窗";
     readonly 'settings.mode.sound': "仅提示音";
     readonly 'settings.customize.title': "通知自定义";
-    readonly 'settings.customize.desc': "给每个已勾选的情况分别挑选音效和弹窗文本；点「预览效果」马上看/听；右键音效选择器可调节音量。没勾的情况不会出现在这里，新增情况请在上面的「选择接收以下哪种情况的通知」里勾选。";
+    readonly 'settings.customize.desc': "给每个已勾选的情况分别挑选音效和弹窗文本；点「预览效果」马上看/听；右键音效选择框可调节音量。没勾的情况不会出现在这里，如果想新增情况，请在上面的「选择接收以下哪种情况的通知」里勾选。";
     readonly 'settings.scenario.sound': "音效";
     readonly 'settings.scenario.text': "文本";
     readonly 'settings.scenario.preview': "预览效果";
