@@ -360,6 +360,7 @@ export const cssText = `
  */
 .dsh_notify_picker { position: relative; display: flex; }
 .dsh_notify_card .dsh_notify_pickerTrigger {
+  position: relative;
   width: 148px;
   height: 30px;
   margin: 0;
@@ -410,6 +411,95 @@ export const cssText = `
   border: 1px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28));
   background: var(--dsw-alias-bg-layer-1, #1b1d22);
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+}
+/* The right-click volume popover shares the picker panel shell, but stays
+   compact and does not scroll. */
+.dsh_notify_volumePanel {
+  width: 212px;
+  max-height: none;
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+}
+.dsh_notify_volumeHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.dsh_notify_volumeTitle { opacity: 0.78; }
+.dsh_notify_volumeValue {
+  min-width: 38px;
+  text-align: right;
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+}
+.dsh_notify_volumeSlider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.dsh_notify_volumeSlider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--dsw-alias-brand-primary, #6b8afd) 0%, var(--dsw-alias-brand-primary, #6b8afd) var(--dsh-notify-fill, 50%), var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28)) var(--dsh-notify-fill, 50%), var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.28)) 100%);
+}
+.dsh_notify_volumeSlider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.45));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: border-color 120ms ease;
+}
+.dsh_notify_volumeSlider:hover::-webkit-slider-thumb { border-color: var(--dsw-alias-border-l3, rgba(127, 127, 127, 0.6)); }
+.dsh_notify_volumeSlider:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary, rgba(77, 107, 254, 0.6));
+  outline-offset: 3px;
+}
+.dsh_notify_volumeSlider[disabled] { cursor: not-allowed; opacity: 0.45; }
+.dsh_notify_volumeFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+}
+.dsh_notify_volumeBaseline { font-size: 11px; opacity: 0.68; line-height: 1.4; }
+.dsh_notify_volumeReset {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  line-height: 26px;
+  height: 26px;
+  padding: 0 8px;
+  cursor: pointer;
+}
+.dsh_notify_volumeReset:hover:not([disabled]) { background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12)); }
+.dsh_notify_volumeReset[disabled] { opacity: 0.4; cursor: default; }
+.dsh_notify_volumeDot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--dsw-alias-brand-primary, #6b8afd);
+  box-shadow: 0 0 0 1px var(--dsw-alias-bg-layer-1, #1b1d22);
 }
 .dsh_notify_card .dsh_notify_pickerHeader {
   width: 100%;

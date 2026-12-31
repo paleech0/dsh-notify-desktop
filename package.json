@@ -1,11 +1,11 @@
 {
   "name": "dsh-notify-desktop",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "description": "Windows native notifications for the DSH desktop app: a session finishes, fails, or stops to ask you something and you get a toast with a per-situation sound and popup text; clicking it raises the DSH window.",
   "license": "MIT",
   "type": "module",
   "engines": {
-    "dsh": "^0.3.0-rc.1 || 0.4.0-alpha.2 || 0.4.0-rc.1"
+    "dsh": "^0.3.0-rc.1 || >=0.4.0-alpha.2 <0.4.1-0"
   },
   "keywords": [
     "dsh",
@@ -75,7 +75,7 @@
     "patch:vite": "node scripts/patch-vite-sandbox.mjs"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": "^0.3.0-rc.1 || 0.4.0-alpha.2 || 0.4.0-rc.1",
+    "@deepseek-ai/dsh": "^0.3.0-rc.1 || >=0.4.0-alpha.2 <0.4.1-0",
     "react": "^19.3.1"
   },
   "peerDependenciesMeta": {

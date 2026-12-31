@@ -46,6 +46,10 @@ export declare const zh: {
     readonly 'settings.scenario.sound': "音效";
     readonly 'settings.scenario.text': "文本";
     readonly 'settings.scenario.preview': "预览效果";
+    readonly 'settings.volume.title': "音量";
+    readonly 'settings.volume.hint': "选择音效；右键调节音量（当前 {percent}%）";
+    readonly 'settings.volume.baseline': "50% 为默认";
+    readonly 'settings.volume.reset': "重置";
     readonly 'settings.scenario.completed': "正常完成";
     readonly 'settings.scenario.error': "出错";
     readonly 'settings.scenario.aborted': "被中止";
@@ -291,6 +295,10 @@ export declare const en: {
     'settings.scenario.sound': string;
     'settings.scenario.text': string;
     'settings.scenario.preview': string;
+    'settings.volume.title': string;
+    'settings.volume.hint': string;
+    'settings.volume.baseline': string;
+    'settings.volume.reset': string;
     'settings.scenario.completed': string;
     'settings.scenario.error': string;
     'settings.scenario.aborted': string;

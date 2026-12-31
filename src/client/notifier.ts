@@ -20,6 +20,7 @@ import {
   SOUND_ROUTE,
 } from '../protocol.ts'
 import type { NotifyScenario } from '../scenarios.ts'
+import { clampSoundVolume } from '../volume.ts'
 import { SCENARIOS } from './scenario-config.ts'
 
 /**
@@ -103,6 +104,8 @@ export interface ToastRequest {
   readonly tag: string
   /** Which sound to play; 'silent' mutes this toast. */
   readonly sound: SoundId
+  /** Sound volume percentage (0..100, default 50 = the historical level). */
+  readonly volume?: number
   readonly onClick: () => void
   /**
    * Keep the toast on screen until the user dismisses it.
@@ -137,6 +140,7 @@ export function requestHostToast(request: ToastRequest): boolean {
         // Windows ToastNotification.Tag and sets it on the toast.
         tag: request.tag,
         sound: request.sound,
+        volume: clampSoundVolume(request.volume),
         sticky: request.sticky === true,
         dismissLabel: request.dismissLabel ?? '',
       }),
@@ -169,16 +173,17 @@ export function silenceSounds(): Promise<void> {
  * never sends a path — so this is as safe as the toast channel and just as
  * silencable.
  * @param sound - the sound id to play.
+ * @param volume - the sound volume percentage (default 50).
  * @returns true when the request was dispatched.
  */
-export function playSoundOnly(sound: SoundId): boolean {
+export function playSoundOnly(sound: SoundId, volume?: number): boolean {
   try {
     const fetchImpl = globalThis.fetch
     if (fetchImpl === undefined) return false
     void fetchImpl(SOUND_ROUTE, {
       method: 'POST',
       headers: { [FOCUS_HEADER]: '1', 'content-type': 'application/json' },
-      body: JSON.stringify({ sound }),
+      body: JSON.stringify({ sound, volume: clampSoundVolume(volume) }),
     }).catch(() => undefined)
     return true
   } catch {
@@ -393,7 +398,7 @@ function dispatchToast(request: ToastRequest, kind: 'preview' | 'toast'): boolea
       // Renderer fallback only when the host request cannot be dispatched. It
       // can only mute or not: Chromium's Notification cannot name a Windows
       // sound event, so per-situation sounds require the host path above.
-      silent: request.sound === 'silent',
+      silent: request.sound === 'silent' || clampSoundVolume(request.volume) <= 0,
     })
     report('toast created perm=' + api.permission + ' tag=' + request.tag)
     notification.onshow = () => {

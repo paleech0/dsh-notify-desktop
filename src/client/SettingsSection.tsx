@@ -680,6 +680,7 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
               <span className="dsh_notify_rowPrefix">{t('settings.scenario.sound')}</span>
               <SoundPicker
                 value={settings.sounds[scenario]}
+                volume={settings.volumes[scenario]}
                 library={library}
                 labelOf={soundLabel}
                 t={t}
@@ -687,6 +688,10 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
                 onPick={chosen => {
                   const nextSounds: Record<NotifyScenario, SoundId> = { ...settings.sounds, [scenario]: chosen }
                   props.set({ sounds: nextSounds })
+                }}
+                onVolume={volume => {
+                  const nextVolumes: Record<NotifyScenario, number> = { ...settings.volumes, [scenario]: volume }
+                  props.set({ volumes: nextVolumes })
                 }}
               />
               <span className="dsh_notify_rowPrefix">{t('settings.scenario.text')}</span>

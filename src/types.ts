@@ -13,6 +13,7 @@ import {
   SCENARIO_IDS,
   type NotifyScenario,
 } from './scenarios.ts'
+import { SOUND_VOLUME_DEFAULT } from './volume.ts'
 
 /** Why a turn ended, restricted to the kinds worth a notification. */
 export type NotifyReason = 'completed' | 'error' | 'aborted' | 'blocked' | 'max-tokens'
@@ -135,6 +136,9 @@ export const SOUND_IDS: readonly string[] = Object.freeze(SOUND_CHOICES.map(choi
 
 /** The chosen sound per situation. */
 export type NotifySounds = Readonly<Record<NotifyScenario, SoundId>>
+
+/** Each situation's sound volume as a percentage (0..100, 50 = baseline). */
+export type NotifyVolumes = Readonly<Record<NotifyScenario, number>>
 
 /** Every situation's chosen popup text ('default', or a saved template id). */
 export type NotifyTexts = Readonly<Record<NotifyScenario, string>>
@@ -263,6 +267,8 @@ export interface NotifySettings {
   readonly mode: NotifyMode
   /** The sound each situation plays. */
   readonly sounds: NotifySounds
+  /** Each situation's sound volume as a percentage (0..100, 50 = baseline). */
+  readonly volumes: NotifyVolumes
   /** The popup text each situation uses ('default' or a saved template id). */
   readonly texts: NotifyTexts
   /** Set only while the pre-per-situation template pair still needs moving to disk. */
@@ -315,6 +321,13 @@ function defaultSounds(): NotifySounds {
   return Object.freeze(sounds)
 }
 
+/** The default volume for every situation: the historical playback level. */
+function defaultVolumes(): NotifyVolumes {
+  const volumes = {} as Record<NotifyScenario, number>
+  for (const scenario of SCENARIO_IDS) volumes[scenario] = SOUND_VOLUME_DEFAULT
+  return Object.freeze(volumes)
+}
+
 /** The default text choice for every situation: the built-in wording. */
 function defaultTexts(): NotifyTexts {
   const texts = {} as Record<NotifyScenario, string>
@@ -334,6 +347,7 @@ export const DEFAULT_SETTINGS: NotifySettings = Object.freeze({
   enabled: true,
   mode: 'both',
   sounds: defaultSounds(),
+  volumes: defaultVolumes(),
   texts: defaultTexts(),
   legacyText: null,
   notifyCompleted: true,

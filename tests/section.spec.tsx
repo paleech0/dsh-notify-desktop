@@ -8,7 +8,7 @@ import { emptyTextLibrary, type NotifyScenario, type TextLibrary, type TextTempl
 import { NotifySettingsSection, type NotifySectionProps } from '../src/client/SettingsSection.tsx'
 import { EMPTY_SESSION_CHOICES, buildSessionChoices } from '../src/client/session-choices.ts'
 import { createTranslator, resolveLanguage } from '../src/client/language.ts'
-import { en, zh } from '../src/client/locales.ts'
+import { en, fmt, zh } from '../src/client/locales.ts'
 import { adoptStyles, cssText, STYLE_ID } from '../src/client/styles.ts'
 import { createSettingsStore } from '../src/client/settings.ts'
 import type { TextDraft, TextSaveOutcome, TextStore } from '../src/client/texts.ts'
@@ -240,6 +240,70 @@ describe('notification settings section', () => {
       aborted.click()
     })
     expect(scenarioNames(container)).not.toContain(zh['settings.scenario.aborted'])
+  })
+
+  it('opens the per-situation volume popover by right-clicking the sound picker and stores its value', async () => {
+    const { container, all } = await render()
+    const triggers = container.querySelectorAll<HTMLButtonElement>('.dsh_notify_scenarioRow .dsh_notify_pickerTrigger')
+    const first = triggers[0]!
+    expect(first.getAttribute('title')).toBe(fmt(zh['settings.volume.hint'], { percent: '50' }))
+    expect(container.querySelector('.dsh_notify_volumePanel')).toBeNull()
+    expect(container.querySelector('.dsh_notify_volumeDot')).toBeNull()
+    const openVolume = async (trigger: HTMLButtonElement) => {
+      await act(async () => {
+        trigger.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+      })
+    }
+    await openVolume(first)
+    const panel = container.querySelector('.dsh_notify_volumePanel') as HTMLElement
+    expect(panel).not.toBeNull()
+    // Right-click opens the volume dialog instead of the sound list.
+    expect(first.getAttribute('aria-haspopup')).toBe('dialog')
+    expect(container.querySelector('.dsh_notify_pickerPanel[role="listbox"]')).toBeNull()
+    expect(panel.textContent).toContain(zh['settings.volume.title'])
+    expect(panel.textContent).toContain('50%')
+    expect(panel.textContent).toContain(zh['settings.volume.baseline'])
+    const slider = panel.querySelector('.dsh_notify_volumeSlider') as HTMLInputElement
+    expect(slider.type).toBe('range')
+    expect(slider.min).toBe('0')
+    expect(slider.max).toBe('100')
+    expect(slider.step).toBe('5')
+    expect(slider.value).toBe('50')
+    const reset = panel.querySelector('.dsh_notify_volumeReset') as HTMLButtonElement
+    expect(reset.disabled).toBe(true)
+    await typeInto(slider, '80')
+    expect(all.store.getSnapshot().volumes['completed']).toBe(80)
+    expect(panel.textContent).toContain('80%')
+    expect(container.querySelector('.dsh_notify_volumeDot')).not.toBeNull()
+    // Each situation keeps its own volume.
+    expect(all.store.getSnapshot().volumes['error']).toBe(50)
+    // Reset returns the situation to 50% and removes the dot.
+    const resetNow = panel.querySelector('.dsh_notify_volumeReset') as HTMLButtonElement
+    expect(resetNow.disabled).toBe(false)
+    await clickNode(resetNow)
+    expect(all.store.getSnapshot().volumes['completed']).toBe(50)
+    expect(container.querySelector('.dsh_notify_volumeDot')).toBeNull()
+    // Opening the sound list closes the volume popover; right-click reopens it.
+    await clickNode(first)
+    expect(container.querySelector('.dsh_notify_volumePanel')).toBeNull()
+    expect(container.querySelector('.dsh_notify_pickerPanel[role="listbox"]')).not.toBeNull()
+    await openVolume(first)
+    expect(container.querySelector('.dsh_notify_volumePanel')).not.toBeNull()
+    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+    expect(container.querySelector('.dsh_notify_volumePanel')).toBeNull()
+    await openVolume(first)
+    await act(async () => { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
+    expect(container.querySelector('.dsh_notify_volumePanel')).toBeNull()
+  })
+
+  it('does not open the volume popover while the master switch is off', async () => {
+    const { container, all } = await render()
+    await act(async () => { all.set({ enabled: false }) })
+    const trigger = container.querySelector<HTMLButtonElement>('.dsh_notify_scenarioRow .dsh_notify_pickerTrigger')!
+    await act(async () => {
+      trigger.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    })
+    expect(container.querySelector('.dsh_notify_volumePanel')).toBeNull()
   })
 
   it('writes a per-situation sound choice straight through to the store', async () => {

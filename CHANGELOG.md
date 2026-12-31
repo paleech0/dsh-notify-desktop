@@ -4,6 +4,22 @@ All notable changes to this plugin are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.6] - 2026-12-31
+
+### Added
+
+- Add a per-situation sound-volume popover, opened by right-clicking a situation's sound picker. Each situation stores its own level from 0% to 100% in 5% steps and defaults to 50% (the previous playback level); 100% doubles that level, with soft limiting above full scale.
+- Apply the stored volume to previews, real notifications and sound-only delivery. The test notification keeps its fixed default sound at 50%.
+
+### Changed
+
+- Cover the whole DSH desktop 0.4.0 series (`>=0.4.0-alpha.2 <0.4.1-0`) in the compatibility declaration alongside `^0.3.0-rc.1`; DSH desktop 0.4.0-rc.2 needed no compatibility code changes. See the [RC.2 verification record](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md).
+- Simplify README descriptions that repeated what the screenshots already show, without changing the tone or the behavior notes. Existing screenshots remain current.
+
+### Compatibility
+
+- **Live-tested on DSH desktop 0.4.0-rc.2** with plugin 0.4.6. The complete record, including the live checks and limits, is in [docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md).
+
 ## [0.4.5] - 2026-12-27
 
 ### Added

@@ -84,6 +84,33 @@ describe('notification settings store', () => {
     expect(Object.keys(settings.texts)).toHaveLength(9)
   })
 
+  it('defaults every situation volume to 50 and clamps stored values', () => {
+    const store = createSettingsStore(undefined)
+    expect(store.getSnapshot().volumes).toEqual({
+      completed: 50, error: 50, aborted: 50, blocked: 50, 'max-tokens': 50,
+      approval: 50, question: 50, 'plan-review': 50, reminder: 50,
+    })
+    const storage = memory({
+      [PERSIST_KEY]: JSON.stringify({ volumes: {
+        completed: 80, error: -5, aborted: 250, blocked: 37.6, question: 'loud',
+      } }),
+    })
+    const settings = readSettings(storage)
+    expect(settings.volumes['completed']).toBe(80)
+    expect(settings.volumes['error']).toBe(0)
+    expect(settings.volumes['aborted']).toBe(100)
+    expect(settings.volumes['blocked']).toBe(38)
+    expect(settings.volumes['question']).toBe(50)
+    expect(settings.volumes['reminder']).toBe(50)
+    // A payload saved before volumes existed reads every situation at the default.
+    expect(readSettings(memory({ [PERSIST_KEY]: JSON.stringify({ mode: 'both' }) })).volumes['completed']).toBe(50)
+    // Writes clamp the same way and persist to the existing key.
+    const writeStore = createSettingsStore(storage)
+    writeStore.update({ volumes: { ...writeStore.getSnapshot().volumes, completed: 75 } })
+    expect(writeStore.getSnapshot().volumes['completed']).toBe(75)
+    expect(JSON.parse(storage.data[PERSIST_KEY] ?? '{}').volumes.completed).toBe(75)
+  })
+
   it('carries a customized global template pair into legacyText for the disk migration', () => {
     const customized = memory({
       [PERSIST_KEY]: JSON.stringify({ titleTemplate: '{状态} — {工作区}', bodyTemplate: '来信：{内容}' }),

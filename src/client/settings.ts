@@ -25,6 +25,7 @@ import {
   type NotifySettings,
   type NotifySounds,
   type NotifyTexts,
+  type NotifyVolumes,
   type ReminderMode,
   type SoundId,
   type SubagentMode,
@@ -35,6 +36,7 @@ import {
   isTemplateId,
   type NotifyScenario,
 } from '../scenarios.ts'
+import { clampSoundVolume } from '../volume.ts'
 import { clampExemptions } from './exemptions.ts'
 
 /** Persist key; the version suffix lets a shape change migrate instead of crash. */
@@ -180,6 +182,19 @@ export function clampTexts(value: unknown): NotifyTexts {
   return out
 }
 
+/**
+ * Clamp the stored per-situation volumes back into 0..100, defaulting every
+ * missing or malformed entry to 50 (the historical playback level).
+ * @param value - whatever was persisted.
+ * @returns a complete map, defaulted per situation.
+ */
+export function clampVolumes(value: unknown): NotifyVolumes {
+  const saved = (value ?? {}) as Record<string, unknown>
+  const out = {} as Record<NotifyScenario, number>
+  for (const scenario of SCENARIO_IDS) out[scenario] = clampSoundVolume(saved[scenario])
+  return out
+}
+
 /** Title template shipped before session names and the subagent prefix were added. */
 const LEGACY_DEFAULT_TITLE_TEMPLATE = '{工作区} · {状态}'
 
@@ -232,6 +247,7 @@ export function readSettings(storage: SettingsStorage | undefined = ambientStora
       enabled: clampBoolean(saved['enabled'], DEFAULT_SETTINGS.enabled),
       mode,
       sounds: clampSounds(saved['sounds']),
+      volumes: clampVolumes(saved['volumes']),
       texts: clampTexts(saved['texts']),
       legacyText,
       notifyCompleted: clampBoolean(saved['notifyCompleted'], DEFAULT_SETTINGS.notifyCompleted),
@@ -316,6 +332,7 @@ export function createSettingsStore(storage: SettingsStorage | undefined = ambie
           ? snapshot.remindEveryMinutes
           : clampMinutes(patch.remindEveryMinutes),
         sounds: patch.sounds === undefined ? snapshot.sounds : clampSounds(patch.sounds),
+        volumes: patch.volumes === undefined ? snapshot.volumes : clampVolumes(patch.volumes),
         texts: patch.texts === undefined ? snapshot.texts : clampTexts(patch.texts),
         legacyText: patch.legacyText === undefined ? snapshot.legacyText : patch.legacyText,
       }

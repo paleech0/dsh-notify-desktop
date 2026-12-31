@@ -7,7 +7,8 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
@@ -39,6 +40,8 @@ import { AUMID_OVERRIDE_ENV, REGISTERED_IDENTITY_ID, aumidCandidates, parseAumid
 import { REG_EXE, ensureToastIdentity, installedIdentityIcon, type IdentityState } from './identity.ts'
 import { notifyProjection } from './projection.ts'
 import { registerActivation, shouldRegisterActivation, type ActivationStatus } from './activation.ts'
+import { clampSoundVolume, soundVolumeGain } from './volume.ts'
+import { gainWav } from './wav-gain.ts'
 
 /** Cordis plugin name (the Loader entry and the client bundle id). */
 export const name = 'dsh-notify-desktop'
@@ -420,6 +423,115 @@ function soundCacheDir(): string {
 function wavCachePath(source: string): string {
   const key = createHash('sha1').update(source).digest('hex').slice(0, 16)
   return join(soundCacheDir(), key + '.wav')
+}
+
+/** Monotonic suffix so two sounds played at once never share a temp file. */
+let scaledWavCounter = 0
+
+/** Where one volume-scaled playback copy lives (removed after the player exits). */
+function tempScaledWavPath(): string {
+  scaledWavCounter += 1
+  return join(tmpdir(), 'dsh-notify-gain-' + String(process.pid) + '-' + String(Date.now()) + '-' + String(scaledWavCounter) + '.wav')
+}
+
+/**
+ * Transcode one non-wav source into the existing transcode cache so a
+ * volume-scaled copy can be built from the baseline wav.
+ * @param source - the original media file.
+ * @param target - the cache path the baseline wav lives at.
+ * @param ffmpeg - the resolved ffmpeg executable.
+ * @returns the cached wav path, or null when ffmpeg is missing or fails.
+ */
+function transcodeToWav(source: string, target: string, ffmpeg: string): Promise<string | null> {
+  if (existsSync(target)) return Promise.resolve(target)
+  return new Promise(resolve => {
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const finish = (value: string | null): void => {
+      if (settled) return
+      settled = true
+      if (timer !== undefined) clearTimeout(timer)
+      resolve(value)
+    }
+    const partial = target + '.part'
+    try {
+      mkdirSync(dirname(target), { recursive: true })
+      const child = spawn(ffmpeg, ['-y', '-loglevel', 'error', '-i', source, '-ac', '2', '-ar', '44100', '-acodec', 'pcm_s16le', '-f', 'wav', partial], {
+        windowsHide: true,
+        stdio: 'ignore',
+      })
+      timer = setTimeout(() => {
+        try {
+          child.kill()
+        } catch {
+          // Already gone.
+        }
+        finish(null)
+      }, 15000)
+      child.on('error', () => {
+        rmSync(partial, { force: true })
+        finish(null)
+      })
+      child.on('close', code => {
+        if (code === 0 && existsSync(partial)) {
+          try {
+            renameSync(partial, target)
+            finish(target)
+          } catch {
+            rmSync(partial, { force: true })
+            finish(null)
+          }
+        } else {
+          rmSync(partial, { force: true })
+          finish(null)
+        }
+      })
+    } catch {
+      finish(null)
+    }
+  })
+}
+
+/** A prepared volume-scaled wav and the cleanup that removes it. */
+interface ScaledWav {
+  readonly path: string
+  readonly cleanup: () => void
+}
+
+/**
+ * Build a gain-adjusted playback copy of one sound.
+ * @param source - the wav (or media file transcoded first) to scale.
+ * @param gain - linear gain relative to the original file.
+ * @returns the temporary wav and its cleanup, or null when unavailable.
+ */
+async function prepareScaledWav(source: string, gain: number): Promise<ScaledWav | null> {
+  let baseline = source
+  if (!source.toLowerCase().endsWith('.wav')) {
+    const ffmpeg = findFfmpeg()
+    if (ffmpeg === '') return null
+    const cached = await transcodeToWav(source, wavCachePath(source), ffmpeg)
+    if (cached === null) return null
+    baseline = cached
+  }
+  let scaled: Uint8Array | null
+  try {
+    scaled = gainWav(readFileSync(baseline), gain)
+  } catch {
+    return null
+  }
+  if (scaled === null) return null
+  const path = tempScaledWavPath()
+  try {
+    writeFileSync(path, scaled)
+  } catch {
+    return null
+  }
+  return {
+    path,
+    cleanup: () => {
+      rmSync(path, { force: true })
+    },
+  }
 }
 
 /** A sound file name must be a plain name: no separators, no traversal. */
@@ -949,6 +1061,38 @@ function hostSoundOf(sound: unknown, customFile?: unknown): HostSound {
   return { event: choice.event ?? DEFAULT_EVENT, wav: undefined }
 }
 
+/** How one sound should be delivered for a requested volume. */
+export interface ToastAudioPlan {
+  /** The Windows toast audio event, or '' to keep the toast silent. */
+  readonly event: string
+  /** The source wav to play (or scale first), if any. */
+  readonly wav: string | undefined
+  /** Linear gain (1 = the historical level). */
+  readonly gain: number
+  /** True when a system event must be resolved to its scheme wav first. */
+  readonly resolveEvent: boolean
+}
+
+/**
+ * Decide how to play one sound at one volume.
+ *
+ * At the default 50% the existing toast path is kept byte for byte. A
+ * different volume moves the sound to the host player, which needs the
+ * scheme wav for `system:*` events because Windows toast audio has no volume.
+ * @param chosen - the sound resolved by {@link hostSoundOf}.
+ * @param volume - the requested percentage; clamped, defaulting to 50.
+ * @returns the playback plan.
+ */
+export function planToastAudio(chosen: HostSound, volume: unknown): ToastAudioPlan {
+  const clamped = clampSoundVolume(volume)
+  if (clamped <= 0) return { event: '', wav: undefined, gain: 0, resolveEvent: false }
+  const gain = soundVolumeGain(clamped)
+  if (gain === 1) return { event: chosen.event, wav: chosen.wav, gain: 1, resolveEvent: false }
+  if (chosen.wav !== undefined) return { event: '', wav: chosen.wav, gain, resolveEvent: false }
+  if (chosen.event !== '') return { event: '', wav: undefined, gain, resolveEvent: true }
+  return { event: '', wav: undefined, gain, resolveEvent: false }
+}
+
 /** The Windows PowerShell 5.1 host this machine has (pwsh may be absent). */
 const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
 
@@ -1078,7 +1222,7 @@ export const MEDIA_SCRIPT_LINES: readonly string[] = [
  * window regaining focus can stop it mid-file, and cap it so a long file never
  * outlives its toast.
  */
-function trackSoundPlayer(child: ChildProcess): void {
+function trackSoundPlayer(child: ChildProcess, cleanup?: () => void): void {
   soundPlayers.add(child)
   const cap = setTimeout(() => {
     try {
@@ -1087,9 +1231,14 @@ function trackSoundPlayer(child: ChildProcess): void {
       // Already gone; nothing to stop.
     }
   }, SOUND_CAP_MS)
+  let cleaned = false
   const forget = (): void => {
     clearTimeout(cap)
     soundPlayers.delete(child)
+    if (!cleaned) {
+      cleaned = true
+      cleanup?.()
+    }
   }
   child.on('close', forget)
   child.on('error', forget)
@@ -1144,23 +1293,50 @@ let activationStatus: ActivationStatus = 'disabled'
  * @param title - toast headline.
  * @param body - toast body (single line).
  * @param sound - the sound id the client chose, or a legacy boolean.
+ * @param volume - sound volume percentage (default 50 = historical level).
  */
-function showHostToast(
+async function showHostToast(
   title: string,
   body: string,
   sound: unknown,
   customFile?: unknown,
   sticky?: { readonly dismissLabel: string },
   tag = '',
-): void {
+  volume?: unknown,
+): Promise<void> {
   const chosen = hostSoundOf(sound, customFile)
-  const audio = chosen.event === '' ? '<audio silent="true"/>' : '<audio src="' + chosen.event + '"/>'
+  const plan = planToastAudio(chosen, volume)
+  let event = plan.event
+  let source = plan.wav
+  if (plan.resolveEvent) {
+    const resolved = await resolveEventWav(chosen.event)
+    if (resolved === '') {
+      // No scheme wav: keep the audible event toast rather than silence.
+      event = chosen.event
+      source = undefined
+      note('sound event unresolved for volume: ' + chosen.event)
+    } else {
+      source = resolved
+    }
+  }
+  let media = source
+  let cleanup: (() => void) | undefined
+  if (media !== undefined && plan.gain !== 1 && plan.gain > 0) {
+    const scaled = await prepareScaledWav(media, plan.gain)
+    if (scaled !== null) {
+      media = scaled.path
+      cleanup = scaled.cleanup
+    } else {
+      note('volume scale unavailable, playing original: ' + basename(media))
+    }
+  }
+  const audio = event === '' ? '<audio silent="true"/>' : '<audio src="' + event + '"/>'
   // Only a file sound needs these; resolving them lazily keeps the common
   // event-sound path free of any filesystem work.
-  const ffmpeg = chosen.wav === undefined ? '' : findFfmpeg()
-  const wavCache = chosen.wav === undefined || chosen.wav.toLowerCase().endsWith('.wav')
+  const ffmpeg = media === undefined ? '' : findFfmpeg()
+  const wavCache = media === undefined || media.toLowerCase().endsWith('.wav')
     ? ''
-    : wavCachePath(chosen.wav)
+    : wavCachePath(media)
   const xml = buildToastXml(title, body, audio, sticky, activationStatus === 'ready')
   const candidates = aumidCandidates(process.env[AUMID_OVERRIDE_ENV])
   const script = [...TOAST_SCRIPT_LINES, ...MEDIA_SCRIPT_LINES].join('; ')
@@ -1175,7 +1351,7 @@ function showHostToast(
       env: {
         ...process.env,
         DSH_NOTIFY_XML: xml,
-        DSH_NOTIFY_MEDIA: chosen.wav ?? '',
+        DSH_NOTIFY_MEDIA: media ?? '',
         DSH_NOTIFY_WAVCACHE: wavCache,
         DSH_NOTIFY_FFMPEG: ffmpeg,
         DSH_NOTIFY_AUMIDS: candidates.join(';'),
@@ -1209,9 +1385,10 @@ function showHostToast(
       clientReports.push(new Date().toISOString().slice(11, 19) + ' host-toast spawn failed: ' + String(error))
       while (clientReports.length > REPORT_LIMIT) clientReports.shift()
     })
-    if (chosen.wav !== undefined) trackSoundPlayer(child)
+    if (media !== undefined) trackSoundPlayer(child, cleanup)
     child.unref()
   } catch (error) {
+    cleanup?.()
     clientReports.push(new Date().toISOString().slice(11, 19) + ' host-toast threw: ' + String(error))
   }
 }
@@ -1247,6 +1424,7 @@ function handleHostToast(req: IncomingMessage, res: ServerResponse): void {
         body?: unknown
         tag?: unknown
         sound?: unknown
+        volume?: unknown
         sticky?: unknown
         dismissLabel?: unknown
       }
@@ -1255,7 +1433,10 @@ function handleHostToast(req: IncomingMessage, res: ServerResponse): void {
       const sticky = parsed.sticky === true
         ? { dismissLabel: typeof parsed.dismissLabel === 'string' && parsed.dismissLabel !== '' ? parsed.dismissLabel : 'OK' }
         : undefined
-      showHostToast(title, text, parsed.sound, (parsed as { file?: unknown }).file, sticky, hostToastTag(parsed.tag))
+      void showHostToast(title, text, parsed.sound, (parsed as { file?: unknown }).file, sticky, hostToastTag(parsed.tag), parsed.volume)
+        .catch(error => {
+          note('host-toast failed: ' + String(error))
+        })
       res.writeHead(204)
       res.end()
     } catch {
@@ -1322,14 +1503,29 @@ function resolveEventWav(event: string): Promise<string> {
  * sound-only path (notification mode `sound`, and the audition in that mode).
  * The exact media half of the toast child — same script, same env-var rule,
  * same transcode-then-PlaySync pipeline — tracked and capped the same way.
+ * A non-default volume scales a temporary wav copy and deletes it when the
+ * child exits.
  * @param chosen - the sound the host catalog resolved; a sound without a wav
  * is a no-op here.
+ * @param volume - the requested percentage; clamped, defaulting to 50.
  */
-function playHostSound(chosen: HostSound): void {
+async function playHostSound(chosen: HostSound, volume?: unknown): Promise<void> {
   if (chosen.wav === undefined) return
-  // Same lazy resolution as the toast path: only a file sound looks for ffmpeg.
-  const ffmpeg = chosen.wav === undefined ? '' : findFfmpeg()
-  const wavCache = chosen.wav.toLowerCase().endsWith('.wav') ? '' : wavCachePath(chosen.wav)
+  const gain = soundVolumeGain(volume)
+  if (gain <= 0) return
+  let media = chosen.wav
+  let cleanup: (() => void) | undefined
+  if (gain !== 1) {
+    const scaled = await prepareScaledWav(media, gain)
+    if (scaled !== null) {
+      media = scaled.path
+      cleanup = scaled.cleanup
+    } else {
+      note('volume scale unavailable, playing original: ' + basename(media))
+    }
+  }
+  const ffmpeg = media.toLowerCase().endsWith('.wav') ? '' : findFfmpeg()
+  const wavCache = media.toLowerCase().endsWith('.wav') ? '' : wavCachePath(media)
   const script = MEDIA_SCRIPT_LINES.join('; ')
   try {
     // Same spawn shape as the toast child: absolute PowerShell path, not
@@ -1338,7 +1534,7 @@ function playHostSound(chosen: HostSound): void {
       windowsHide: true,
       env: {
         ...process.env,
-        DSH_NOTIFY_MEDIA: chosen.wav ?? '',
+        DSH_NOTIFY_MEDIA: media,
         DSH_NOTIFY_WAVCACHE: wavCache,
         DSH_NOTIFY_FFMPEG: ffmpeg,
       },
@@ -1348,9 +1544,10 @@ function playHostSound(chosen: HostSound): void {
     child.on('error', error => {
       note('sound spawn failed: ' + String(error))
     })
-    trackSoundPlayer(child)
+    trackSoundPlayer(child, cleanup)
     child.unref()
   } catch (error) {
+    cleanup?.()
     note('sound spawn threw: ' + String(error))
   }
 }
@@ -1374,19 +1571,32 @@ function handleSound(req: IncomingMessage, res: ServerResponse): void {
   readBody(req, outcome => {
     const parsed = parseJsonBody(outcome, res)
     if (!parsed.ok) return
-    // The sound body is `{ sound?: string | boolean }`. A JSON null, array or
-    // string is not a usable request; only an object may name a sound.
+    // The sound body is `{ sound?: string | boolean, volume?: number }`. A
+    // JSON null, array or string is not a usable request; only an object may
+    // name a sound.
     if (!isObject(parsed.value)) {
       res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify({ ok: false, problem: 'invalid-body' }))
       return
     }
     const sound: unknown = parsed.value.sound
-    const chosen = hostSoundOf(sound)
-    if (chosen.wav !== undefined) {
-      playHostSound(chosen)
+    const volume: unknown = parsed.value.volume
+    if (clampSoundVolume(volume) <= 0) {
+      note('sound-only: volume is 0, staying silent')
       res.writeHead(204)
       res.end()
+      return
+    }
+    const chosen = hostSoundOf(sound)
+    if (chosen.wav !== undefined) {
+      void playHostSound(chosen, volume)
+        .catch(error => {
+          note('sound failed: ' + String(error))
+        })
+        .finally(() => {
+          res.writeHead(204)
+          res.end()
+        })
       return
     }
     if (chosen.event === '') {
@@ -1398,11 +1608,18 @@ function handleSound(req: IncomingMessage, res: ServerResponse): void {
     void resolveEventWav(chosen.event).then(wav => {
       if (wav === '') {
         note('sound-only: event unresolved, staying silent: ' + chosen.event)
-      } else {
-        playHostSound({ event: '', wav })
+        res.writeHead(204)
+        res.end()
+        return
       }
-      res.writeHead(204)
-      res.end()
+      void playHostSound({ event: '', wav }, volume)
+        .catch(error => {
+          note('sound failed: ' + String(error))
+        })
+        .finally(() => {
+          res.writeHead(204)
+          res.end()
+        })
     })
   })
 }

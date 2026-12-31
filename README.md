@@ -4,6 +4,13 @@
 
 Native Windows notifications for the DSH desktop app. When a session finishes, fails or stops to ask you something, you can get a toast, a sound or both. Pick the sound and wording for each situation.
 
+## What's new in 0.4.6
+
+A DSH desktop 0.4.0-rc.2 compatibility and per-situation sound-volume update.
+
+- **Per-situation volume.** Right-click a situation's sound picker to open a small volume popover. Each situation remembers its own volume from 0% to 100% in 5% steps, defaulting to 50%. At 50% playback is unchanged; 100% doubles the previous level, with soft limiting to avoid clipping. The test notification keeps its fixed default sound and level.
+- **DSH desktop 0.4.0-rc.2 support.** The declared range now covers the whole 0.4.0 series (`>=0.4.0-alpha.2 <0.4.1-0`) alongside `^0.3.0-rc.1`. No compatibility code changes were needed for RC.2; see the [verification record](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md).
+
 ## What's new in 0.4.5
 
 - **Keep an eye on just the open session.** Choose *Only the open session* and it can still notify you when you switch away. To hear from just a few sessions, choose *No sessions* and give those sessions a temporary exemption.
@@ -83,12 +90,12 @@ If Notifications is missing from Settings, open **Plugins → My plugins → dsh
 
 Three cards, and every change applies immediately. Preferences live in the renderer's `localStorage`; sounds and texts live on this machine.
 
-**Card 1 — Desktop notifications:** the master switch, the test notification, the delivery mode and the language. The language switch (Auto / 中文 / English) only changes the plugin's own copy and popup texts. The test notification always uses the default Windows sound and fixed copy, unaffected by the delivery mode and every other setting; the button ignores rapid repeat clicks and shows a sending state. With the master switch off nothing toasts or sounds: the delivery controls, session rules, situation switches and previews grey out (the chosen values stay), while the custom sound and custom text libraries remain editable.
+**Card 1 — Desktop notifications** controls delivery and the session rules. The language switch (Auto / 中文 / English) only changes the plugin's own copy and popup texts. The test notification always uses the default Windows sound and fixed copy, unaffected by other settings; the button ignores rapid repeat clicks and shows a sending state. With the master switch off nothing toasts or sounds: the delivery controls, session rules, situation switches and previews grey out (the chosen values stay), while the custom sound and custom text libraries remain editable.
 
 <img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-en.png" width="620" alt="Card 1, Desktop notifications (top half): title links, language switch, master switch, test notification, delivery mode and the four session-scope rules">
 <img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-en-2.png" width="620" alt="Card 1, Desktop notifications (continued): subagent gears, temporary exemptions and the Add session button">
 
-**Which sessions can notify you** is the lower part of card 1. First choose the sessions, then set the rules for subagents and any temporary exemptions.
+**Which sessions can notify you** comes first; subagent rules and temporary exemptions follow below.
 
 **Choose which sessions can notify you**
 
@@ -111,18 +118,18 @@ What "Send a test notification" raises:
 
 <img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/toast-en.png" width="460" alt="The test toast: DeepSeek Harness · DSH notification test · If you can see this, the toast and the default notification sound both work">
 
-**Card 2 — Notify me in which of these situations** has five switches for a session that ends and three for the app waiting on you, each with an example. All except **Aborted** are on by default. The count starts at **7 / 8 selected**. The reminder follows the waiting situations and doesn’t get a ninth switch. Choose *Side by side* to put the two groups on one row when there’s room. The ticks decide which rows appear in card 3.
+**Card 2 — Notify me in which of these situations** decides which rows appear in card 3. All except **Aborted** are on by default (**7 / 8 selected**). The reminder follows the waiting situations and has no switch of its own; choose *Side by side* when there is room.
 
 <img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-situations-en.png" width="620" alt="Card 2, Notify me in which of these situations: the session-ends group and the waiting-on-you group">
 
-**Card 3 — Notification setup** has one row per ticked situation, with a sound picker, a text picker and Preview. Collapse either of the two lower cards and your choices are still there when you expand it.
+**Card 3 — Notification setup** has one row per ticked situation: a sound picker, a text picker and Preview.
 
-- The sound picker has two levels: the source first (Windows / author / custom), that source's sounds second.
+- The sound picker has two levels: the source first (Windows / author / custom), then that source's sounds. Right-click it to open the situation's volume popover.
 - The text picker has two levels: **Default** (built-in wording) or **Custom** (that situation's saved texts, by name).
 - Preview uses the sound and text you picked for that situation and the global delivery mode. The default text uses sample values.
-- Unticking a situation only hides its row; the sound and text stay and come back when you tick it again.
+- Unticking a situation only hides its row; its sound, text and volume stay and return when you tick it again.
 
-When at least one waiting situation is on, the reminder block below the rows sets how many minutes count as a long wait (default 10) and the reminder style: **Once** (default), **Repeat** every M minutes, or **Stay on screen** until dismissed (the sound plays once). The reminder has its own sound and text row like any other situation. The Card 3 screenshot shows an example setting: 8 minutes with **Stay on screen**.
+When at least one waiting situation is on, the reminder block below the rows sets how many minutes count as a long wait (default 10) and the reminder style: **Once** (default), **Repeat** every M minutes, or **Stay on screen** until dismissed (the sound plays once). The reminder has its own sound and text row like any other situation.
 
 <img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-customize-en.png" width="620" alt="Card 3, Notification setup: the sound, text and Preview row for each situation, with the reminder delay and reminder style below">
 
@@ -141,6 +148,8 @@ scoop install ffmpeg           # if Scoop is installed
 ```
 
 You can also download a build from [ffmpeg.org](https://ffmpeg.org/download.html) or [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) and put `ffmpeg.exe` anywhere on your `PATH`. It works as soon as you come back to the settings page — no DSH restart.
+
+**Volume**: each situation stores its own volume (0–100%, 5% steps, default 50%). 50% plays at the original level and 100% at twice that level; peaks above full scale are softly limited. Volume applies to previews, real toasts and sound-only delivery; the test notification keeps the fixed default sound at 50%.
 
 **When a sound stops**: a `.wav` plays directly and other formats are transcoded first; file sounds are capped at eight seconds, and a sound already playing stops immediately when you switch notifications off, switch to "Toast only", or come back to the DSH window.
 
@@ -170,14 +179,14 @@ Set `DSH_NOTIFY_ACTIVATION=off` before starting DSH to opt out. An explicit `DSH
 
 | | |
 |---|---|
-| Verified on | DSH desktop **0.4.0-rc.1** (plugin **0.4.5**, 2026-12-27): typecheck, 34 test files / 376 tests, build and smoke are green; the linked build loaded with `fiberPhase: active` and no version exemption; settings, the session-scope options, per-exemption delivery modes and subagent inheritance controls, collapsible and side-by-side cards, custom text, preview mode routing, the test notification and its `dsh-notify-desktop://activate` target were verified live ([RC.1 record](docs/acceptance/2026-12-27-dsh-0.4.0-rc.1-compat.md)). The separate [alpha.2 record](docs/acceptance/2026-12-26-dsh-0.4.0-alpha.2-compat.md) lists the earlier round. |
-| Declared range | Retains `^0.3.0-rc.1` and adds exactly `0.4.0-alpha.2` and `0.4.0-rc.1`. |
+| Verified on | DSH desktop **0.4.0-rc.2** (plugin **0.4.6**, 2026-12-31): typecheck, 35 test files / 390 tests, build and smoke are green; the linked build loaded with `fiberPhase: active` and no version exemption; the notifications page, right-click volume popover (default 50%, slider to 80%, reset, Escape dismissal, non-default marker), previews at 80% and 100%, temporary scaled-WAV playback and cleanup, the system-sound host path and the default test notification were verified live ([RC.2 record](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md)). |
+| Declared range | Retains `^0.3.0-rc.1` and covers the whole 0.4.0 series with `>=0.4.0-alpha.2 <0.4.1-0`. |
 | Platform | Windows desktop profile only; the web profile has no toast channel and is untested |
 
 The compatibility claim lives in the top-level `engines.dsh` (the field the loader reads first) and is mirrored in `peerDependencies`. The loader ignores a nested `dsh.engines`, which is where 0.2.x declared the range, so 0.3.0 skipped the bundle. On another runtime, grant an exemption:
 
 ```powershell
-dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.4.5 --dsh-version <your-version> --accept-risk
+dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.4.6 --dsh-version <your-version> --accept-risk
 ```
 
 ## How it works

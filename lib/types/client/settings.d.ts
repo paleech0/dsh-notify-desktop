@@ -8,7 +8,7 @@
  * became per-situation text choices. Both migrations happen here, at read time,
  * so no version bump or separate migration step is needed.
  */
-import { type NotifySettings, type NotifySounds, type NotifyTexts } from '../types.ts';
+import { type NotifySettings, type NotifySounds, type NotifyTexts, type NotifyVolumes } from '../types.ts';
 /** Persist key; the version suffix lets a shape change migrate instead of crash. */
 export declare const PERSIST_KEY = "dsh-notify-desktop.v1";
 /** The slice of Web Storage this module needs (absent in some embeddings). */
@@ -40,6 +40,13 @@ export declare function clampSounds(value: unknown): NotifySounds;
  * @returns a complete choice map.
  */
 export declare function clampTexts(value: unknown): NotifyTexts;
+/**
+ * Clamp the stored per-situation volumes back into 0..100, defaulting every
+ * missing or malformed entry to 50 (the historical playback level).
+ * @param value - whatever was persisted.
+ * @returns a complete map, defaulted per situation.
+ */
+export declare function clampVolumes(value: unknown): NotifyVolumes;
 /**
  * Read the persisted settings, layering them over the defaults so a partial or
  * older payload never yields a half-formed settings object.

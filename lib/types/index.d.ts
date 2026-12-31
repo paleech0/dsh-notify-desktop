@@ -77,6 +77,35 @@ export type BodyParseResult = {
  * @returns the parse result.
  */
 export declare function parseJsonBody(outcome: BodyReadOutcome, res: ServerResponse): BodyParseResult;
+/** One sound, resolved for the toast. */
+interface HostSound {
+    /** The event for the toast XML ('' when the toast stays silent). */
+    readonly event: string;
+    /** The absolute media path for the host to play, when the sound is a file. */
+    readonly wav: string | undefined;
+}
+/** How one sound should be delivered for a requested volume. */
+export interface ToastAudioPlan {
+    /** The Windows toast audio event, or '' to keep the toast silent. */
+    readonly event: string;
+    /** The source wav to play (or scale first), if any. */
+    readonly wav: string | undefined;
+    /** Linear gain (1 = the historical level). */
+    readonly gain: number;
+    /** True when a system event must be resolved to its scheme wav first. */
+    readonly resolveEvent: boolean;
+}
+/**
+ * Decide how to play one sound at one volume.
+ *
+ * At the default 50% the existing toast path is kept byte for byte. A
+ * different volume moves the sound to the host player, which needs the
+ * scheme wav for `system:*` events because Windows toast audio has no volume.
+ * @param chosen - the sound resolved by {@link hostSoundOf}.
+ * @param volume - the requested percentage; clamped, defaulting to 50.
+ * @returns the playback plan.
+ */
+export declare function planToastAudio(chosen: HostSound, volume: unknown): ToastAudioPlan;
 /**
  * Convert a renderer toast tag into a short, Windows-safe Tag value.
  *

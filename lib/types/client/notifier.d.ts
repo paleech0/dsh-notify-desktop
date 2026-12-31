@@ -48,6 +48,8 @@ export interface ToastRequest {
     readonly tag: string;
     /** Which sound to play; 'silent' mutes this toast. */
     readonly sound: SoundId;
+    /** Sound volume percentage (0..100, default 50 = the historical level). */
+    readonly volume?: number;
     readonly onClick: () => void;
     /**
      * Keep the toast on screen until the user dismisses it.
@@ -83,9 +85,10 @@ export declare function silenceSounds(): Promise<void>;
  * never sends a path — so this is as safe as the toast channel and just as
  * silencable.
  * @param sound - the sound id to play.
+ * @param volume - the sound volume percentage (default 50).
  * @returns true when the request was dispatched.
  */
-export declare function playSoundOnly(sound: SoundId): boolean;
+export declare function playSoundOnly(sound: SoundId, volume?: number): boolean;
 /**
  * Ask the host to open the Windows file picker for a wav.
  * @returns the chosen absolute path, or '' when the user cancelled.

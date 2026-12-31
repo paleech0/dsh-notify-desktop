@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { spawnSync } from 'node:child_process'
-import { AUMID_RESOLVE_LINES, MEDIA_SCRIPT_LINES, TOAST_SCRIPT_LINES, buildToastXml, hostToastTag } from '../src/index.ts'
+import { AUMID_RESOLVE_LINES, MEDIA_SCRIPT_LINES, TOAST_SCRIPT_LINES, buildToastXml, hostToastTag, planToastAudio } from '../src/index.ts'
 
 describe('host toast tag', () => {
   it('hashes a client tag into a deterministic, bounded, path-safe Windows tag', () => {
@@ -22,6 +22,34 @@ describe('host toast tag', () => {
     expect(setTag).toBeGreaterThan(create)
     expect(show).toBeGreaterThan(setTag)
     expect(script).toContain('if ($env:DSH_NOTIFY_TAG) { $toast.Tag = $env:DSH_NOTIFY_TAG }')
+  })
+})
+
+describe('host toast volume plan', () => {
+  it('leaves the default 50% plan unchanged for event and file sounds', () => {
+    expect(planToastAudio({ event: 'ms-winsoundevent:Notification.Default', wav: undefined }, undefined))
+      .toEqual({ event: 'ms-winsoundevent:Notification.Default', wav: undefined, gain: 1, resolveEvent: false })
+    expect(planToastAudio({ event: '', wav: 'C:/sounds/a.wav' }, 50))
+      .toEqual({ event: '', wav: 'C:/sounds/a.wav', gain: 1, resolveEvent: false })
+  })
+
+  it('routes non-default volumes through the host player', () => {
+    expect(planToastAudio({ event: '', wav: 'C:/sounds/a.wav' }, 75))
+      .toEqual({ event: '', wav: 'C:/sounds/a.wav', gain: 1.5, resolveEvent: false })
+    expect(planToastAudio({ event: 'ms-winsoundevent:Notification.IM', wav: undefined }, 75))
+      .toEqual({ event: '', wav: undefined, gain: 1.5, resolveEvent: true })
+    expect(planToastAudio({ event: 'ms-winsoundevent:Notification.IM', wav: undefined }, 100))
+      .toEqual({ event: '', wav: undefined, gain: 2, resolveEvent: true })
+  })
+
+  it('clamps the stored volume and turns 0% into a silent toast', () => {
+    expect(planToastAudio({ event: 'ms-winsoundevent:Notification.Default', wav: undefined }, 0))
+      .toEqual({ event: '', wav: undefined, gain: 0, resolveEvent: false })
+    expect(planToastAudio({ event: '', wav: 'C:/sounds/a.wav' }, -10))
+      .toEqual({ event: '', wav: undefined, gain: 0, resolveEvent: false })
+    expect(planToastAudio({ event: '', wav: 'C:/sounds/a.wav' }, 500).gain).toBe(2)
+    expect(planToastAudio({ event: '', wav: undefined }, 75))
+      .toEqual({ event: '', wav: undefined, gain: 1.5, resolveEvent: false })
   })
 })
 

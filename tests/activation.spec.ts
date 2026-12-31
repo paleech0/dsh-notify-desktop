@@ -75,9 +75,9 @@ it('updates only the binding after restart and skips writes on reload', async ()
   }
 })
 
-it('allows only the inspected 0.4 prereleases alongside the 0.3 baseline', () => {
+it('allows the whole 0.4.0 series alongside the 0.3 baseline', () => {
   const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
-  expect(manifest.engines.dsh.split(' || ')).toEqual(['^0.3.0-rc.1', '0.4.0-alpha.2', '0.4.0-rc.1'])
+  expect(manifest.engines.dsh.split(' || ')).toEqual(['^0.3.0-rc.1', '>=0.4.0-alpha.2 <0.4.1-0'])
   expect(manifest.peerDependencies['@deepseek-ai/dsh']).toBe(manifest.engines.dsh)
 })
 

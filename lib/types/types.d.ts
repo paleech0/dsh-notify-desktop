@@ -89,6 +89,8 @@ export interface LibrarySound {
 export declare const SOUND_IDS: readonly string[];
 /** The chosen sound per situation. */
 export type NotifySounds = Readonly<Record<NotifyScenario, SoundId>>;
+/** Each situation's sound volume as a percentage (0..100, 50 = baseline). */
+export type NotifyVolumes = Readonly<Record<NotifyScenario, number>>;
 /** Every situation's chosen popup text ('default', or a saved template id). */
 export type NotifyTexts = Readonly<Record<NotifyScenario, string>>;
 /** The choice that means "use the built-in default text". */
@@ -200,6 +202,8 @@ export interface NotifySettings {
     readonly mode: NotifyMode;
     /** The sound each situation plays. */
     readonly sounds: NotifySounds;
+    /** Each situation's sound volume as a percentage (0..100, 50 = baseline). */
+    readonly volumes: NotifyVolumes;
     /** The popup text each situation uses ('default' or a saved template id). */
     readonly texts: NotifyTexts;
     /** Set only while the pre-per-situation template pair still needs moving to disk. */

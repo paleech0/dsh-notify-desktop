@@ -249,7 +249,7 @@ it('keeps sound-only delivery and cross-source deduplication together', async ()
     h.publish([{ id: 'a', projection: proj({ pending: [{ kind: 'question', requestId: 'tool-1', summary }] }) }])
     await vi.advanceTimersByTimeAsync(2000)
     expect(h.sound).toHaveBeenCalledTimes(1)
-    expect(h.sound).toHaveBeenCalledWith(DEFAULT_SETTINGS.sounds.question)
+    expect(h.sound).toHaveBeenCalledWith(DEFAULT_SETTINGS.sounds.question, DEFAULT_SETTINGS.volumes.question)
     expect(h.toast).not.toHaveBeenCalled()
   } finally {
     h.dispose()
@@ -257,6 +257,39 @@ it('keeps sound-only delivery and cross-source deduplication together', async ()
   }
 })
 
+it('forwards the per-situation volume to real notifications and sound-only delivery', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(1_000_000)
+  const summary = 'Pick one'
+  const item = { seq: 1, key: 'q:1', sessionId: 'a', kind: 'question', summary, at: Date.now(), open: true }
+  vi.stubGlobal('fetch', async (url: string) => ({ ok: url === QUESTIONS_ROUTE, json: async () => ({ items: [item] }) }))
+  seedSettings({ notifyQuestion: true, volumes: { ...DEFAULT_SETTINGS.volumes, question: 80 } })
+  const h = mount()
+  try {
+    h.publish([{ id: 'a', projection: proj() }])
+    h.publish([{ id: 'a', projection: proj({ pending: [{ kind: 'question', requestId: 'tool-1', summary }] }) }])
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(h.toast).toHaveBeenCalledTimes(1)
+    expect(h.toast.mock.calls[0]?.[0].volume).toBe(80)
+  } finally {
+    h.dispose()
+  }
+  vi.clearAllMocks()
+  vi.setSystemTime(2_000_000)
+  localStorage.clear()
+  seedSettings({ mode: 'sound', notifyQuestion: true, volumes: { ...DEFAULT_SETTINGS.volumes, question: 80 } })
+  const h2 = mount()
+  try {
+    h2.publish([{ id: 'a', projection: proj() }])
+    h2.publish([{ id: 'a', projection: proj({ pending: [{ kind: 'question', requestId: 'tool-1', summary }] }) }])
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(h2.sound).toHaveBeenCalledWith(DEFAULT_SETTINGS.sounds.question, 80)
+    expect(h2.toast).not.toHaveBeenCalled()
+  } finally {
+    h2.dispose()
+    vi.useRealTimers()
+  }
+})
 it('reminds only the request still present after a projection drops another', async () => {
   vi.useFakeTimers()
   vi.setSystemTime(1_000_000)
@@ -863,7 +896,7 @@ it.each([false, true])('uses one snapshot for the last shared round (child first
     publish(2)
     expect(h.toast).not.toHaveBeenCalled()
     expect(h.sound).toHaveBeenCalledTimes(2)
-    expect(h.sound).toHaveBeenCalledWith(DEFAULT_SETTINGS.sounds.completed)
+    expect(h.sound).toHaveBeenCalledWith(DEFAULT_SETTINGS.sounds.completed, DEFAULT_SETTINGS.volumes.completed)
   } finally { h.dispose() }
 })
 
@@ -884,9 +917,9 @@ it('re-evaluates the inherited mode for waits after an individual override expir
     publish(1, [])
     expect(h.toast.mock.calls[0]?.[0].sound).toBe('silent')
     publish(1, [{ kind: 'approval', requestId: 'one', summary: 'Allow?' }])
-    expect(h.sound).toHaveBeenCalledWith(DEFAULT_SETTINGS.sounds.approval)
+    expect(h.sound).toHaveBeenCalledWith(DEFAULT_SETTINGS.sounds.approval, DEFAULT_SETTINGS.volumes.approval)
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(h.sound).toHaveBeenCalledWith(DEFAULT_SETTINGS.sounds.reminder)
+    expect(h.sound).toHaveBeenCalledWith(DEFAULT_SETTINGS.sounds.reminder, DEFAULT_SETTINGS.volumes.reminder)
     expect(h.toast).toHaveBeenCalledTimes(1)
     expect(h.settings().exemptions).toEqual([{ sessionId: 'p', roundsLeft: 2, children: 'all', mode: 'sound' }])
   } finally { h.dispose(); vi.useRealTimers() }
@@ -935,7 +968,7 @@ it('keeps the last exempt approval but rechecks the scope before nudging', async
       { id: 'c', origin: 'subagent', parentId: 'p', projection: proj({
         pending: [{ kind: 'approval', requestId: 'a', summary: 'Allow?' }],
       }) }])
-    expect(h.sound).toHaveBeenCalledWith(DEFAULT_SETTINGS.sounds.approval)
+    expect(h.sound).toHaveBeenCalledWith(DEFAULT_SETTINGS.sounds.approval, DEFAULT_SETTINGS.volumes.approval)
     expect(h.settings().exemptions).toEqual([])
     await vi.advanceTimersByTimeAsync(120_000)
     expect(h.sound).toHaveBeenCalledTimes(2)

@@ -373,8 +373,9 @@ export function apply(ctx: ClientContext): void {
       sticky?: boolean
     },
   ): void => {
+    const volume = settings.volumes[scenario]
     if (isSoundOnly(settings)) {
-      playSoundOnly(sound)
+      playSoundOnly(sound, volume)
       return
     }
     const minutes = scenario === 'reminder' ? String(settings.remindAfterMinutes) : undefined
@@ -383,6 +384,7 @@ export function apply(ctx: ClientContext): void {
       ...textFor(scenario, parts),
       tag: notice.tag,
       sound,
+      volume,
       onClick: notice.onClick,
       ...(notice.sticky === undefined ? {} : { sticky: notice.sticky }),
       ...(notice.sticky ? { dismissLabel: t('notify.dismiss') } : {}),
@@ -955,9 +957,10 @@ export function apply(ctx: ClientContext): void {
   const previewScenario = (scenario: NotifyScenario): void => {
     const settings = store.getSnapshot()
     const sound = scenarioSound(settings, scenario)
+    const volume = settings.volumes[scenario]
     if (isSoundOnly(settings)) {
       report('preview sound-only: ' + scenario + ' sound=' + sound)
-      playSoundOnly(sound)
+      playSoundOnly(sound, volume)
       return
     }
     const parts = previewParts(scenario)
@@ -968,6 +971,7 @@ export function apply(ctx: ClientContext): void {
       body: text.body,
       tag: 'dsh-notify-preview-' + scenario + '-' + String(Date.now()),
       sound,
+      volume,
       onClick: () => {
         void focusWindowRequest()
       },

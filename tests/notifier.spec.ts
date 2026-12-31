@@ -132,6 +132,7 @@ describe('toast rendering', () => {
       expect(payload['tag']).toBe('dsh-notify-test-123')
       expect(payload['title']).toBe('测试通知')
       expect(payload['sound']).toBe('system:default')
+      expect(payload['volume']).toBe(50)
     } finally {
       ;(globalThis as { fetch?: unknown }).fetch = original
     }
@@ -192,7 +193,7 @@ describe('sound-only playback', () => {
     }
   })
 
-  it('posts the sound id to the sound-only route', async () => {
+  it('posts the sound id and volume to the sound-only route', async () => {
     const calls: Array<{ url: string; body: string }> = []
     ;(globalThis as { fetch?: unknown }).fetch = ((url: string | URL, init?: RequestInit) => {
       calls.push({ url: String(url), body: String(init?.body ?? '') })
@@ -200,10 +201,30 @@ describe('sound-only playback', () => {
     }) as typeof fetch
     try {
       expect(playSoundOnly('file:ding')).toBe(true)
+      expect(playSoundOnly('file:chimes', 80)).toBe(true)
+      expect(playSoundOnly('file:tada', 500)).toBe(true)
       await Promise.resolve()
-      expect(calls).toHaveLength(1)
+      expect(calls).toHaveLength(3)
       expect(calls[0]?.url).toBe(SOUND_ROUTE)
-      expect(JSON.parse(calls[0]?.body ?? '{}')).toEqual({ sound: 'file:ding' })
+      expect(JSON.parse(calls[0]?.body ?? '{}')).toEqual({ sound: 'file:ding', volume: 50 })
+      expect(JSON.parse(calls[1]?.body ?? '{}')).toEqual({ sound: 'file:chimes', volume: 80 })
+      expect(JSON.parse(calls[2]?.body ?? '{}')).toEqual({ sound: 'file:tada', volume: 100 })
+    } finally {
+      delete (globalThis as { fetch?: unknown }).fetch
+    }
+  })
+
+  it('forwards a per-situation volume with a host toast request', async () => {
+    const calls: Array<{ url: string; body: string }> = []
+    ;(globalThis as { fetch?: unknown }).fetch = ((url: string | URL, init?: RequestInit) => {
+      calls.push({ url: String(url), body: String(init?.body ?? '') })
+      return Promise.resolve(new Response(null, { status: 204 }))
+    }) as typeof fetch
+    try {
+      expect(requestHostToast({ title: 't', body: 'b', tag: 'g', sound: 'file:ding', volume: 75, onClick: () => {} })).toBe(true)
+      await Promise.resolve()
+      expect(calls[0]?.url).toBe(HOST_TOAST_ROUTE)
+      expect(JSON.parse(calls[0]?.body ?? '{}')).toMatchObject({ sound: 'file:ding', volume: 75 })
     } finally {
       delete (globalThis as { fetch?: unknown }).fetch
     }
