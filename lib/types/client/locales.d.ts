@@ -91,14 +91,15 @@ export declare const zh: {
     readonly 'settings.soundLibrary.add': "添加音效…";
     readonly 'settings.soundLibrary.added': "已添加：{name}";
     readonly 'settings.soundLibrary.removed': "已删除";
-    readonly 'settings.soundLibrary.addFailed': "操作失败：宿主没有响应，或这个格式不支持";
+    readonly 'settings.soundLibrary.addFailed': "导入失败，请检查格式或稍后重试";
+    readonly 'settings.soundLibrary.removeFailed': "删除失败，请等音效播放结束后重试";
     readonly 'settings.soundLibrary.missing': "这个音效文件不在了，重新选一个或再添加一次";
     readonly 'settings.soundLibrary.remove': "删除";
     readonly 'settings.soundLibrary.rename': "重命名";
     readonly 'settings.soundLibrary.renameSave': "保存";
     readonly 'settings.soundLibrary.renamed': "已重命名";
     readonly 'settings.soundLibrary.renameEmpty': "名称不能为空";
-    readonly 'settings.soundLibrary.renameFailed': "重命名失败：名字不能用，或宿主没有响应";
+    readonly 'settings.soundLibrary.renameFailed': "重命名失败，请检查名称或稍后重试";
     readonly 'settings.soundLibrary.removeConfirm': "删除「{name}」？插件里的这份副本会被移除，用到它的情况自动改为默认音效。";
     readonly 'settings.soundLibrary.desc': "点「添加音效…」选一个音频文件，插件会复制一份到 {path} 作为音效本体，之后原文件移动或删除都不影响。支持 .wav / .mp3 / .m4a / .aac / .wma / .flac / .ogg / .opus。";
     readonly 'settings.soundLibrary.ffmpegMissing': "本机未安装 ffmpeg，mp3 / m4a / aac / wma / flac / ogg / opus 格式的音效不会播放（.wav 不受影响）。";
@@ -349,6 +350,7 @@ export declare const en: {
     'settings.soundLibrary.added': string;
     'settings.soundLibrary.removed': string;
     'settings.soundLibrary.addFailed': string;
+    'settings.soundLibrary.removeFailed': string;
     'settings.soundLibrary.missing': string;
     'settings.soundLibrary.remove': string;
     'settings.soundLibrary.rename': string;

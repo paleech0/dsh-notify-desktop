@@ -19,6 +19,25 @@ export const FOCUS_HEADER = 'x-dsh-notify'
  */
 export const REPORT_ROUTE = '/dsh-notify/report'
 
+/** Never accept free-form renderer text, including from an older client. */
+const CLIENT_EVENTS = [
+  'client bundle loaded', 'notification permission=default', 'notification permission=denied',
+  'notification permission=granted', 'text template missing', 'legacy text migration failed',
+  'legacy text migrated', 'projection updated', 'pending duplicate', 'pending stale',
+  'pending subagent suppressed', 'pending viewed suppressed', 'pending suppressed',
+  'pending sound-only', 'pending toast', 'turn stale', 'turn subagent suppressed',
+  'turn viewed suppressed', 'turn suppressed', 'turn sound-only', 'turn toast',
+  'preview sound-only', 'preview toast', 'silence request failed',
+  'preview delegated to host', 'toast delegated to host', 'toast no-api',
+  'toast permission requested', 'toast created', 'toast shown', 'toast rejected',
+  'toast clicked', 'toast failed',
+] as const
+
+export type ClientEvent = typeof CLIENT_EVENTS[number]
+export function isClientEvent(value: string): value is ClientEvent {
+  return (CLIENT_EVENTS as readonly string[]).includes(value)
+}
+
 /** How many client report lines the host keeps. */
 export const REPORT_LIMIT = 40
 

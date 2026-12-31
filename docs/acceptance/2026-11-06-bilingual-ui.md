@@ -2,7 +2,7 @@
 
 - **Date**: 2026-11-06
 - **Runtime**: DSH desktop 0.2.2-rc.1, Windows 11 Home China 25H2 (build 26200)
-- **Plugin under test**: local link `E:/dsh-plugins/dsh-notify-desktop`, version 0.2.2
+- **Plugin under test**: local link `<deployment-copy>`, version 0.2.2
 
 ## Checks
 

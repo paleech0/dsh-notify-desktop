@@ -730,14 +730,15 @@ describe('notification settings section', () => {
   })
 
   it('switches situations back to their default when their sound is deleted', async () => {
-    const library: SoundLibrary = {
+    let library: SoundLibrary = {
       author: [],
       custom: [{ id: 'custom:mine.wav', name: 'mine', file: 'mine.wav', bytes: 1024 }],
       ffmpeg: true,
     }
     const { container, all } = await render({
-      loadLibrary: () => Promise.resolve(library),
-      deleteSound: () => Promise.resolve(true),
+      loadLibrary: async () => ({ ...library }),
+      cacheInfo: async () => ({ files: library.custom.length, bytes: 1024 * library.custom.length }),
+      deleteSound: async () => { library = { ...library, custom: [] }; return true },
     } as Partial<NotifySectionProps>)
     await act(async () => {
       all.set({ sounds: { ...DEFAULT_SETTINGS.sounds, completed: 'custom:mine.wav' } })
@@ -748,6 +749,9 @@ describe('notification settings section', () => {
     await act(async () => {
       header?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
+    await clickNode(container.querySelector<HTMLElement>('#dsh-notify-cache')!)
+    const emptyCaches = () => [...container.querySelectorAll('.dsh_notify_cacheBlock')].filter(node => node.textContent?.includes(zh['settings.cache.empty']))
+    expect(emptyCaches()).toHaveLength(0)
     const remove = container.querySelector('.dsh_notify_soundItem .dsh_notify_danger') as HTMLButtonElement
     await act(async () => {
       remove.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -759,6 +763,7 @@ describe('notification settings section', () => {
       await Promise.resolve()
     })
     expect(all.store.getSnapshot().sounds['completed']).toBe(DEFAULT_SETTINGS.sounds['completed'])
+    expect(emptyCaches()).toHaveLength(2)
   })
 
   it('explains a non-wav sound that cannot play without ffmpeg', async () => {

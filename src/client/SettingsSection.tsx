@@ -292,7 +292,7 @@ function CardHeading({ title, children, id, folded, toggle, t }: {
 }
 
 /** The two rows share a disclosure but keep their own requests and feedback. */
-function useCacheControls(kind: SoundCacheKind, open: boolean, props: NotifySectionProps) {
+function useCacheControls(kind: SoundCacheKind, open: boolean, library: SoundLibrary, props: NotifySectionProps) {
   const { tr: t, cacheInfo, clearCache } = props
   const [info, setInfo] = useState<SoundCacheInfo | null>(null)
   const [busy, setBusy] = useState(false)
@@ -306,7 +306,7 @@ function useCacheControls(kind: SoundCacheKind, open: boolean, props: NotifySect
     void cacheInfo(kind).catch(() => null).then(next => {
       if (request === revision.current) setInfo(next)
     })
-  }, [cacheInfo, kind, open])
+  }, [cacheInfo, kind, open, library])
 
   async function clear(): Promise<void> {
     if (busy || info === null) return
@@ -394,8 +394,8 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
   // and show the wait so a second press is obviously ignored.
   const [testBusy, setTestBusy] = useState(false)
   const t = props.tr
-  const volumeCache = useCacheControls('volume', cacheOpen, props)
-  const transcodeCache = useCacheControls('transcode', cacheOpen, props)
+  const volumeCache = useCacheControls('volume', cacheOpen, library, props)
+  const transcodeCache = useCacheControls('transcode', cacheOpen, library, props)
   const readLibrary = props.loadLibrary
   // With the master switch off every delivery control is inert — the mode, the
   // per-situation sound and text pickers, the previews, the test, the reminder
@@ -459,7 +459,7 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
   const removeCustomSound = async (id: string): Promise<void> => {
     const removed = await props.deleteSound(id)
     setSoundConfirm(null)
-    setLibraryNote(removed ? t('settings.soundLibrary.removed') : t('settings.soundLibrary.addFailed'))
+    setLibraryNote(removed ? t('settings.soundLibrary.removed') : t('settings.soundLibrary.removeFailed'))
     if (!removed) return
     // A situation that still names the deleted file would quietly fall back to
     // the system chime at play time; reset it here, while the user can see it.

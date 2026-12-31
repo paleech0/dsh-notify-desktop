@@ -9,7 +9,8 @@
  * header and POST method are set the way the renderer sets them, so the only
  * free variables left are the body bytes and the handler's own validation.
  */
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -147,6 +148,76 @@ describe('sound cache isolation', () => {
       expect(JSON.parse(result.body)).toMatchObject({ removed: 2, bytes })
       expect(readdirSync(dir).sort()).toEqual([...keep, other, other + '.part'].sort())
       expect(JSON.parse((await drive(routes, path, null, 'GET')).body)).toMatchObject({ files: 0, bytes: 0 })
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('imported sound cache lifetime', () => {
+  it('leaves the source and a non-file cache entry alone if cleanup cannot finish', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-notify-blocked-'))
+    vi.stubEnv('LOCALAPPDATA', root)
+    try {
+      const dir = join(root, 'dsh-notify', 'custom')
+      mkdirSync(dir, { recursive: true })
+      const source = join(dir, 'busy.mp3')
+      writeFileSync(source, 'original')
+      const key = createHash('sha1').update(source).digest('hex').slice(0, 16)
+      const blocked = join(root, 'dsh-notify', 'sounds', key + '-gain25.wav')
+      mkdirSync(blocked, { recursive: true })
+      const id = 'custom:busy.mp3'
+      const rename = async (name: string) => JSON.parse((await drive(routes, RENAME_SOUND_ROUTE, JSON.stringify({ id, name }))).body)
+      expect(await rename('busy')).toEqual({ ok: true, name: 'busy.mp3' })
+      expect(await rename('other')).toMatchObject({ ok: false })
+      expect(JSON.parse((await drive(routes, DELETE_SOUND_ROUTE, JSON.stringify({ id }))).body).ok).toBe(false)
+      expect(readFileSync(source, 'utf8')).toBe('original')
+      expect(readdirSync(blocked)).toEqual([])
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it.each(['delete', 'rename', 'import'])('invalidates just the affected paths on %s', async operation => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-notify-change-'))
+    vi.stubEnv('LOCALAPPDATA', root)
+    try {
+      const cache = join(root, 'dsh-notify', 'sounds')
+      const dir = join(root, 'dsh-notify', 'custom')
+      mkdirSync(cache, { recursive: true })
+      mkdirSync(dir, { recursive: true })
+      const source = join(dir, 'private-old.mp3')
+      const next = join(dir, 'private-new.mp3')
+      const original = join(root, 'private-old.mp3')
+      writeFileSync(original, 'replacement')
+      if (operation !== 'import') writeFileSync(source, 'original')
+      const key = (path: string) => createHash('sha1').update(path).digest('hex').slice(0, 16)
+      const keep = [key(join(dir, 'other.mp3')) + '.wav', key(source) + '-gain999.wav', 'mine.wav']
+      for (const file of keep) writeFileSync(join(cache, file), 'keep')
+      for (const path of operation === 'rename' ? [source, next] : [source]) {
+        for (const suffix of ['.wav', '.wav.part', '-gain25.wav', '-gain75.wav.part', '-gain100.wav']) {
+          writeFileSync(join(cache, key(path) + suffix), 'obsolete')
+        }
+      }
+      const id = 'custom:private-old.mp3'
+      if (operation === 'delete') {
+        expect(JSON.parse((await drive(routes, DELETE_SOUND_ROUTE, JSON.stringify({ id }))).body).ok).toBe(true)
+        expect(readdirSync(dir)).toEqual([])
+      } else if (operation === 'rename') {
+        const response = await drive(routes, RENAME_SOUND_ROUTE, JSON.stringify({ id, name: 'private-new' }))
+        expect(JSON.parse(response.body)).toEqual({ ok: true, name: 'private-new.mp3' })
+        expect(readFileSync(next, 'utf8')).toBe('original')
+      } else {
+        const response = await drive(routes, IMPORT_SOUND_ROUTE, JSON.stringify({ file: original }))
+        expect(JSON.parse(response.body)).toEqual({ name: 'private-old.mp3' })
+        expect(readFileSync(source, 'utf8')).toBe('replacement')
+      }
+      expect(readdirSync(cache).sort()).toEqual(keep.sort())
+      expect(readFileSync(original, 'utf8')).toBe('replacement')
+      const debug = await drive(routes, '/dsh-notify/debug', null, 'GET')
+      expect(debug.body).not.toMatch(/private-old|private-new/)
     } finally {
       vi.unstubAllEnvs()
       rmSync(root, { recursive: true, force: true })

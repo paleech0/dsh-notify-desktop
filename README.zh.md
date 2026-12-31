@@ -93,7 +93,7 @@
 
 **卡一「桌面通知」** 控制通知的发送方式和会话规则。语言可选跟随 DSH、中文或 English，只影响插件自己的文案和弹窗。测试通知固定用系统默认音效和固定文案，不受其它设置影响；按钮连点只算一次，发送时显示进行中。总开关关掉后不弹也不响：通知形式、会话规则、各情况开关、预览和催办控件都会变灰（已选的值保留），仍可编辑自定义音效和自定义文本，也可以清理缓存。
 
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-zh.png" width="620" alt="卡一「桌面通知」上半段：标题链接、语言切换、总开关、发送测试通知、通知形式，以及四条会话范围规则">
+<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-zh.png" width="620" alt="卡一「桌面通知」上半段：标题链接、语言切换、总开关、发送测试通知、通知形式、四条会话范围规则，以及子代理会话规则的开头">
 <img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-zh-2.png" width="620" alt="卡一「桌面通知」下半段：子代理会话三档、临时豁免与「添加会话…」按钮">
 
 **哪些会话可以通知你** 先选会话范围，再看子代理和临时豁免。
@@ -121,7 +121,7 @@
 
 **卡二「选择接收以下哪种情况的通知」** 决定卡三显示哪些行。默认除「被中止」外全部开启（「已选 7 / 8」）。催办跟随等待类情况，不另设开关；空间足够时可点「并排查看」。
 
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-situations-zh.png" width="620" alt="卡二「选择接收以下哪种情况的通知」：会话结束与等待你确认两组开关">
+<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-situations-zh.png" width="620" alt="卡二「选择接收以下哪种情况的通知」：已选 7 / 8，分「会话结束」与「等待你确认」两组">
 
 **卡三「通知自定义」** 每个勾选的情况一行：音效选择器、文本选择器和「预览效果」。
 
@@ -132,17 +132,19 @@
 
 只要有一个等待类情况开着，设置行下方就会显示催办区：等待超过多少分钟算拖太久（默认 10 分钟），以及催办方式——**只提醒一次**（默认）、**反复提醒**（每隔 M 分钟再提醒一次）或**常驻提醒**（通知一直留到关闭，音效只响一次）。超时催办也有自己的音效和文字行。
 
-最后一项「缓存管理」默认收起。展开后，「音量缓存」和「转换缓存」各有一行占用信息和一个「清理缓存」按钮。
+最后是「自定义文本」下方的「缓存管理」，默认收起。展开后，「音量缓存」和「转换缓存」各有一行占用信息和一个「清理缓存」按钮。
 
 调过音量的音效，第一次播放时会存一份到「音量缓存」，下次用同样的音量播放时直接复用。静音（0%）和默认音量（50%）不产生音量缓存。
 
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-customize-zh.png" width="620" alt="卡三「通知自定义」：每个情况的音效、文本和预览效果，以及催办设置（图中缓存入口为旧版布局）">
+<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-customize-zh.png" width="620" alt="卡三「通知自定义」：每个情况的音效、文本与预览效果、催办设置，以及收起的自定义音效、自定义文本和缓存管理">
 
 ## 音效
 
 音效有三个来源：Windows 自带的 20 个、仓库 `sounds/` 里随插件发布的 4 个 `.wav`（往文件夹里再丢文件就等于加音效，不用改代码），以及你导入的自定义音效。
 
 「添加音效…」会把文件复制到 `%LOCALAPPDATA%\dsh-notify\custom`，原文件之后可以随便挪动或删除。支持 `.wav` `.mp3` `.m4a` `.aac` `.wma` `.flac` `.ogg` `.opus`，删除前有行内确认。
+
+在插件里删除或重命名自定义音效时，它的音量缓存和转换缓存也会清掉。重新导入同名文件时，不会再播出旧音效。文件正被占用时，请等播放结束后重试。旧版留下的缓存可以在「缓存管理」里清理。
 
 插件用 Windows 的 `SoundPlayer` 播放，它只认 wav；mp3、flac 这些格式第一次播放时先用 `ffmpeg` 转成 wav。转出的文件可以在「缓存管理」的「转换缓存」里查看占用（约 10 MB/分钟）和清理。两种缓存可以分开清理，都不影响原音效，需要时会自动生成。没装 ffmpeg 也不会坏：wav 和随插件发布的音效照常可用，其它格式静音，设置页会出现一行黄色提示。装法任选：
 
@@ -184,7 +186,7 @@ scoop install ffmpeg           # 已装 Scoop
 
 | | |
 |---|---|
-| 实测版本 | DSH 桌面端 **0.4.0-rc.2**（插件 **0.4.6**，2026-12-31）。类型检查、35 个文件中的 398 项测试、构建和冒烟检查均通过。新版「缓存管理」已通过界面自动化测试，实机截图仍为上一版。缓存生成、复用和分别清理在隔离环境中验证。详见[验收记录](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md)。 |
+| 实测版本 | DSH 桌面端 **0.4.0-rc.2**（插件 **0.4.6**，2026-12-31）。类型检查、35 个文件中的 407 项测试、构建和冒烟检查均通过。新版「缓存管理」已通过界面自动化测试；桌面截图由用户提供，展示最终布局，并非新一轮实机检查。缓存生成、复用和分别清理在隔离环境中验证。详见[验收记录](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md)。 |
 | 声明范围 | 保留 `^0.3.0-rc.1`，并覆盖整个 0.4.0 系列：`>=0.4.0-alpha.2 <0.4.1-0`。 |
 | 平台 | 仅 Windows 桌面端 profile；web profile 没有 Toast 通道，未验证 |
 
@@ -202,7 +204,7 @@ dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.4.6 --dsh-ve
 
 | 路由 | 用途 |
 |---|---|
-| `GET /dsh-notify/debug` | 投影状态、客户端最近 40 条上报、ffmpeg 和播放器状态 |
+| `GET /dsh-notify/debug` | 投影状态、最近 40 条诊断事件、ffmpeg 和播放器状态 |
 | `POST /dsh-notify/toast`、`/silence` | 弹一条通知；停掉正在播放的声音 |
 | `POST /dsh-notify/focus` | 通过 `dsh://open` 把窗口拉回前台 |
 | `GET/POST /dsh-notify/sound-library`、`/import-sound`、`/delete-sound` | 列音效目录、导入和删除自定义音效 |
@@ -211,17 +213,19 @@ dsh.cmd plugin --profile desktop allow-version dsh-notify-desktop@0.4.6 --dsh-ve
 | `GET/POST /dsh-notify/text-templates` | 读取全部文本模板；保存或删除一套 |
 | `GET /dsh-notify/questions`、`/foreground`、`POST /dsh-notify/pick-file` | 提问队列、OS 级焦点判定、Windows 选文件框 |
 
-**Toast 身份**：Windows 只有能解析 Toast 的 AppUserModelID 时才会显示应用名和图标。宿主启动时在 `HKCU\SOFTWARE\Classes\AppUserModelId` 下登记自己的身份 `paleech0.dsh-notify-desktop`，写入 `DisplayName` = `DeepSeek Harness`，并把 `IconUri` 指向 DSH 安装目录自带的 `resources/icon.png`。它不会写 DSH 自己的身份，也不会覆盖已有的可用显示名或图标；写入失败时沿用原有身份。弹通知前先检查 HKCU/HKLM 的注册表条目：只有 `DisplayName` 非空且 `IconUri` 指向存在的文件才算可用；没有可用条目时才退回 `CreateToastNotifier(...).Setting` 粗探测，旧号 `electron.app.DeepSeek Harness` 排在 `com.deepseek.dsh` 前面，最后才用末位候选。选中的身份会记入诊断接口。启动前设 `DSH_NOTIFY_AUMID=id1;id2` 可覆盖候选列表；列表不含 `paleech0.dsh-notify-desktop` 时也不会登记。
+**Toast 身份**：Windows 只有能解析 Toast 的 AppUserModelID 时才会显示应用名和图标。宿主启动时在 `HKCU\SOFTWARE\Classes\AppUserModelId` 下登记自己的身份 `paleech0.dsh-notify-desktop`，写入 `DisplayName` = `DeepSeek Harness`，并把 `IconUri` 指向 DSH 安装目录自带的 `resources/icon.png`。它不会写 DSH 自己的身份，也不会覆盖已有的可用显示名或图标；写入失败时沿用原有身份。弹通知前先检查 HKCU/HKLM 的注册表条目：只有 `DisplayName` 非空且 `IconUri` 指向存在的文件才算可用；没有可用条目时才退回 `CreateToastNotifier(...).Setting` 粗探测，旧号 `electron.app.DeepSeek Harness` 排在 `com.deepseek.dsh` 前面，最后才用末位候选。诊断里只显示内置身份的 ID，自定义身份显示为 `other`。启动前设 `DSH_NOTIFY_AUMID=id1;id2` 可覆盖候选列表；列表不含 `paleech0.dsh-notify-desktop` 时也不会登记。
 
 ## 排查
 
-诊断接口会记下每次通知决定、通道选择和平台结果。端口每次启动可能不同，取当前桌面端 Web 地址里的那个：
+诊断接口可以查看通知是否发出、走了哪个通道，以及平台返回的状态。端口每次启动可能不同，取当前桌面端 Web 地址里的那个：
 
 ```powershell
 Invoke-WebRequest http://127.0.0.1:<桌面端端口>/dsh-notify/debug
 ```
 
-返回投影注册状态、客户端最近 40 条上报和音效链路状态。启动登记完成后，报告里还会多一个 `identity` 字段：插件自有身份 id、图标是否可用、本次写了哪些值、回读校验是否通过；不含本机文件路径。每次宿主弹 Toast 还会记一行 `host-toast aumid=… candidates=…`。
+接口返回投影状态、最近 40 条诊断事件、播放器数量和 ffmpeg 是否可用。启动登记完成后，`identity` 还会列出插件身份、图标是否可用、写入项和回读结果。
+
+客户端只上报预设事件。诊断中不含会话或请求 ID、通知标题和正文、音效文件名、本机路径或原始错误信息。
 
 这个注册表键属于当前用户，禁用插件后仍会保留。要手动清理，删除 `HKCU\SOFTWARE\Classes\AppUserModelId\paleech0.dsh-notify-desktop`。
 

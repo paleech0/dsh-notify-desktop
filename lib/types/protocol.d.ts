@@ -15,6 +15,10 @@ export declare const FOCUS_HEADER = "x-dsh-notify";
  * host keeps the last few lines for the debug route to serve.
  */
 export declare const REPORT_ROUTE = "/dsh-notify/report";
+/** Never accept free-form renderer text, including from an older client. */
+declare const CLIENT_EVENTS: readonly ["client bundle loaded", "notification permission=default", "notification permission=denied", "notification permission=granted", "text template missing", "legacy text migration failed", "legacy text migrated", "projection updated", "pending duplicate", "pending stale", "pending subagent suppressed", "pending viewed suppressed", "pending suppressed", "pending sound-only", "pending toast", "turn stale", "turn subagent suppressed", "turn viewed suppressed", "turn suppressed", "turn sound-only", "turn toast", "preview sound-only", "preview toast", "silence request failed", "preview delegated to host", "toast delegated to host", "toast no-api", "toast permission requested", "toast created", "toast shown", "toast rejected", "toast clicked", "toast failed"];
+export type ClientEvent = typeof CLIENT_EVENTS[number];
+export declare function isClientEvent(value: string): value is ClientEvent;
 /** How many client report lines the host keeps. */
 export declare const REPORT_LIMIT = 40;
 /**
@@ -86,3 +90,4 @@ export declare const VOLUME_CACHE_ROUTE = "/dsh-notify/volume-cache";
  * between machines; only the chosen id stays in the client settings.
  */
 export declare const TEXT_TEMPLATES_ROUTE = "/dsh-notify/text-templates";
+export {};

@@ -93,8 +93,8 @@ Three cards, and every change applies immediately. Preferences live in the rende
 
 **Card 1 — Desktop notifications** controls delivery and the session rules. The language switch (Auto / 中文 / English) only changes the plugin's own copy and popup texts. The test notification always uses the default Windows sound and fixed copy, unaffected by other settings; the button ignores rapid repeat clicks and shows a sending state. With the master switch off nothing toasts or sounds: the delivery controls, session rules, situation switches and previews grey out (the chosen values stay), but you can still manage custom sounds and texts and clear either cache.
 
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-en.png" width="620" alt="Card 1, Desktop notifications (top half): title links, language switch, master switch, test notification, delivery mode and the four session-scope rules">
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-en-2.png" width="620" alt="Card 1, Desktop notifications (continued): subagent gears, temporary exemptions and the Add session button">
+<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-en.png" width="620" alt="Card 1, Desktop notifications (top half): title links, language switch, master switch, test notification, delivery mode, the four session-scope rules and the start of the subagent-session rules">
+<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-en-2.png" width="620" alt="Card 1, Desktop notifications (continued): the subagent-session choices, temporary exemptions and the Add session button">
 
 **Which sessions can notify you** comes first; subagent rules and temporary exemptions follow below.
 
@@ -121,7 +121,7 @@ What "Send a test notification" raises:
 
 **Card 2 — Notify me in which of these situations** decides which rows appear in card 3. All except **Aborted** are on by default (**7 / 8 selected**). The reminder follows the waiting situations and has no switch of its own; choose *Side by side* when there is room.
 
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-situations-en.png" width="620" alt="Card 2, Notify me in which of these situations: the session-ends group and the waiting-on-you group">
+<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-situations-en.png" width="620" alt="Card 2, Notify me in which of these situations: 7 / 8 selected, with the session-ends and waiting-on-you groups">
 
 **Card 3 — Notification setup** has one row per ticked situation: a sound picker, a text picker and Preview.
 
@@ -132,17 +132,19 @@ What "Send a test notification" raises:
 
 When at least one waiting situation is on, the reminder block below the rows sets how many minutes count as a long wait (default 10) and the reminder style: **Once** (default), **Repeat** every M minutes, or **Stay on screen** until dismissed (the sound plays once). The reminder has its own sound and text row like any other situation.
 
-**Cache management** comes last and starts collapsed. Expand it to see **Volume cache** and **Transcode cache**, each with its own usage and **Clear cache** button.
+**Cache management** comes last, below **Custom texts**, and starts collapsed. Expand it to see **Volume cache** and **Transcode cache**, each with its own usage and **Clear cache** button.
 
 Play a sound at a different volume and the plugin saves a copy in **Volume cache** for the next time you use that level. Muting it (0%) or leaving it at the default (50%) skips this cache.
 
-<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-customize-en.png" width="620" alt="Card 3, Notification setup: the sound, text and Preview row for each situation, with reminder controls (the screenshot shows the previous cache layout)">
+<img src="https://raw.githubusercontent.com/paleech0/dsh-notify-desktop/main/docs/images/settings-customize-en.png" width="620" alt="Card 3, Notification setup: each situation's sound, text and Preview row, the reminder controls, and the collapsed Custom sounds, Custom texts and Cache management sections">
 
 ## Sounds
 
 Three sources: the 20 Windows sounds, the four `.wav` files shipped in `sounds/` (drop another file there and it appears; no code change), and the custom sounds you import.
 
 "Add sound…" copies the file into `%LOCALAPPDATA%\dsh-notify\custom`, so the original can move or be deleted afterwards. Accepted formats are `.wav`, `.mp3`, `.m4a`, `.aac`, `.wma`, `.flac`, `.ogg` and `.opus`; deleting a custom sound asks for confirmation inline.
+
+Deleting or renaming a custom sound in the plugin clears its volume and transcode caches. Import a new file with the same name and you’ll hear the new sound. If the file is busy, try again after playback ends. You can clear any leftovers from older versions in **Cache management**.
 
 The plugin plays audio through Windows' `SoundPlayer`, which only opens wav; mp3, flac and the rest are transcoded by `ffmpeg` on first play. Open **Cache management** to check or clear the **Transcode cache** (roughly 10 MB per minute). Clearing either cache leaves the other one and your sounds intact. Copies are rebuilt as needed. Without ffmpeg nothing breaks: wav files and the shipped sounds still play, other formats stay silent, and the settings page shows a yellow line saying what is missing. Pick whichever is easiest:
 
@@ -184,7 +186,7 @@ Set `DSH_NOTIFY_ACTIVATION=off` before starting DSH to opt out. An explicit `DSH
 
 | | |
 |---|---|
-| Verified on | DSH desktop **0.4.0-rc.2** (plugin **0.4.6**, 2026-12-31). Typecheck, 398 tests across 35 files, build and smoke checks passed. The new **Cache management** layout passed automated UI tests. The desktop screenshots show the previous layout. Cache creation, reuse and independent clearing were verified in isolation. See the [RC.2 record](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md). |
+| Verified on | DSH desktop **0.4.0-rc.2** (plugin **0.4.6**, 2026-12-31). Typecheck, 407 tests across 35 files, build and smoke checks passed. The new **Cache management** layout passed automated UI tests. The user-supplied desktop screenshots show the final layout; they are UI captures, not a new live check. Cache creation, reuse and independent clearing were verified in isolation. See the [RC.2 record](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md). |
 | Declared range | Retains `^0.3.0-rc.1` and covers the whole 0.4.0 series with `>=0.4.0-alpha.2 <0.4.1-0`. |
 | Platform | Windows desktop profile only; the web profile has no toast channel and is untested |
 
@@ -202,7 +204,7 @@ The `notify` projection is at state version 2. A timed question that is still an
 
 | Route | Purpose |
 |---|---|
-| `GET /dsh-notify/debug` | Projection state, the last 40 client reports, ffmpeg and player status |
+| `GET /dsh-notify/debug` | Projection state, the last 40 diagnostic events, ffmpeg and player status |
 | `POST /dsh-notify/toast`, `/silence` | Raise one toast; stop the sound that is playing |
 | `POST /dsh-notify/focus` | Raise the window through `dsh://open` |
 | `GET/POST /dsh-notify/sound-library`, `/import-sound`, `/delete-sound` | List the sound folders; import or remove a custom sound |
@@ -211,17 +213,19 @@ The `notify` projection is at state version 2. A timed question that is still an
 | `GET/POST /dsh-notify/text-templates` | Read every saved text; save or delete one |
 | `GET /dsh-notify/questions`, `/foreground`, `POST /dsh-notify/pick-file` | Question queue, OS-level focus answer, Windows file picker |
 
-**Toast identity**: Windows shows the app's name and icon only when it can resolve the toast's AppUserModelID. At startup the host registers its own id, `paleech0.dsh-notify-desktop`, under `HKCU\SOFTWARE\Classes\AppUserModelId` with `DisplayName` = `DeepSeek Harness` and `IconUri` pointing at `resources/icon.png` in the installed DSH app. It never writes DSH's own ids or replaces an existing usable display name or icon; a refused write simply falls back to the existing identities. Before raising a toast the host first checks HKCU/HKLM registry entries for a non-empty `DisplayName` and an `IconUri` whose file exists. Only when none is usable does it fall back to `CreateToastNotifier(...).Setting`, where the historical `electron.app.DeepSeek Harness` stays ahead of `com.deepseek.dsh`; the last candidate is used only if neither matches. The chosen identity is logged in the diagnostics route. Set `DSH_NOTIFY_AUMID=id1;id2` before launch to override the candidate list; a list without `paleech0.dsh-notify-desktop` also skips the startup registry entry.
+**Toast identity**: Windows shows the app's name and icon only when it can resolve the toast's AppUserModelID. At startup the host registers its own id, `paleech0.dsh-notify-desktop`, under `HKCU\SOFTWARE\Classes\AppUserModelId` with `DisplayName` = `DeepSeek Harness` and `IconUri` pointing at `resources/icon.png` in the installed DSH app. It never writes DSH's own ids or replaces an existing usable display name or icon; a refused write simply falls back to the existing identities. Before raising a toast the host first checks HKCU/HKLM registry entries for a non-empty `DisplayName` and an `IconUri` whose file exists. Only when none is usable does it fall back to `CreateToastNotifier(...).Setting`, where the historical `electron.app.DeepSeek Harness` stays ahead of `com.deepseek.dsh`; the last candidate is used only if neither matches. Diagnostics show built-in IDs by name and label custom IDs as `other`. Set `DSH_NOTIFY_AUMID=id1;id2` before launch to override the candidate list; a list without `paleech0.dsh-notify-desktop` also skips the startup registry entry.
 
 ## Troubleshooting
 
-The diagnostics route records each notification decision, channel choice and platform result. The port can change per launch; use the one in the desktop app's current web address:
+The diagnostics route shows recent delivery decisions, channels and platform results. The port can change per launch; use the one in the desktop app's current web address:
 
 ```powershell
 Invoke-WebRequest http://127.0.0.1:<desktop-port>/dsh-notify/debug
 ```
 
-It returns the projection registration state, the last 40 client reports and the sound plumbing. Once the startup pass has finished, the report also includes an `identity` object: the plugin-owned id, whether the installed icon is available, which values were written and whether read-back verification passed. It contains no local file paths. Every host toast also logs one `host-toast aumid=… candidates=…` line.
+It returns projection status, the last 40 diagnostic events, the number of active players and whether ffmpeg is available. After startup, `identity` also shows the plugin ID, icon availability, registry values written and the read-back result.
+
+The client reports only predefined events. Diagnostics omit session and request IDs, notification titles and bodies, sound filenames, local paths and raw error messages.
 
 The registry entry belongs to the current user and stays after the plugin is disabled. To remove it by hand, delete `HKCU\SOFTWARE\Classes\AppUserModelId\paleech0.dsh-notify-desktop`.
 

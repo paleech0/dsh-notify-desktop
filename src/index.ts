@@ -7,7 +7,7 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
@@ -27,6 +27,7 @@ import {
   type SoundCacheKind,
   RENAME_SOUND_ROUTE,
   SOUND_ROUTE,
+  isClientEvent,
   REPORT_LIMIT,
   REPORT_ROUTE,
   SILENCE_ROUTE,
@@ -37,7 +38,7 @@ import { parseEventWavs } from './event-wav.ts'
 import { deleteTextTemplate, readTextLibrary, saveTextTemplate } from './text-store.ts'
 // Type-only: brings the ctx.webServer Context merge into this program.
 import type {} from '@deepseek-ai/dsh-host-webserver'
-import { AUMID_OVERRIDE_ENV, REGISTERED_IDENTITY_ID, aumidCandidates, parseAumidLine, shouldRegisterIdentity } from './aumid.ts'
+import { AUMID_CANDIDATES, AUMID_OVERRIDE_ENV, REGISTERED_IDENTITY_ID, aumidCandidates, parseAumidLine, shouldRegisterIdentity } from './aumid.ts'
 import { REG_EXE, ensureToastIdentity, installedIdentityIcon, type IdentityState } from './identity.ts'
 import { notifyProjection } from './projection.ts'
 import { registerActivation, shouldRegisterActivation, type ActivationStatus } from './activation.ts'
@@ -92,7 +93,7 @@ function handleFocus(req: IncomingMessage, res: ServerResponse): void {
 /** The diagnostics route (GET) used while bringing the projection seam up. */
 export const DEBUG_ROUTE = '/dsh-notify/debug'
 
-/** Client report lines this process has received, oldest first. */
+/** Sanitized host and client events, oldest first. */
 const clientReports: string[] = []
 
 /**
@@ -279,17 +280,17 @@ function handlePickFile(req: IncomingMessage, res: ServerResponse): void {
       picked += String(chunk)
     })
     child.stderr?.resume()
-    child.on('error', error => {
-      note('file picker failed: ' + String(error))
+    child.on('error', () => {
+      note('file picker failed')
     })
     child.on('close', () => {
       const path = picked.trim()
-      note('file picker returned ' + (path === '' ? '(cancelled)' : path))
+      note(path === '' ? 'file picker cancelled' : 'file picked')
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify({ path }))
     })
-  } catch (error) {
-    note('file picker threw: ' + String(error))
+  } catch {
+    note('file picker threw')
     res.writeHead(500)
     res.end()
   }
@@ -328,12 +329,12 @@ function observeQuestion<T>(request: unknown, next: () => Promise<T>): Promise<T
     if (record !== undefined) {
       questionRecords.push(record)
       trimQuestions(questionRecords, QUESTION_LIMIT)
-      note('question observed ' + record.kind + ' session=' + record.sessionId.slice(0, 12))
+      note('question observed')
     } else {
       questionSeq -= 1
     }
-  } catch (error) {
-    note('question observe failed: ' + String(error))
+  } catch {
+    note('question observe failed')
   }
   const downstream = next()
   if (record === undefined) return downstream
@@ -420,10 +421,31 @@ function soundCacheDir(): string {
   return join(root, 'dsh-notify', 'sounds')
 }
 
-/** Where transcoded wavs live: one per source path, reused on every later play. */
+/** The stable path key shared by both kinds of cache. */
+function soundCacheKey(source: string): string {
+  return createHash('sha1').update(source).digest('hex').slice(0, 16)
+}
+
 function wavCachePath(source: string): string {
-  const key = createHash('sha1').update(source).digest('hex').slice(0, 16)
-  return join(soundCacheDir(), key + '.wav')
+  return join(soundCacheDir(), soundCacheKey(source) + '.wav')
+}
+
+// Both FFmpeg and the default-volume player can finish a transcode later.
+// Keep the source in place until the last writer for its path has closed.
+const cacheWriters = new Map<ChildProcess, string>()
+
+function trackCacheWriter(child: ChildProcess, target: string): void {
+  if (!target) return
+  cacheWriters.set(child, target)
+  child.once('close', () => cacheWriters.delete(child))
+}
+
+function discardPartial(partial: string): void {
+  try {
+    unlinkSync(partial)
+  } catch {
+    // A locked partial can be cleared later in Cache management.
+  }
 }
 
 /**
@@ -433,8 +455,7 @@ function wavCachePath(source: string): string {
  * @returns a file name distinct from the baseline transcode entry.
  */
 export function scaledCacheName(source: string, volume: unknown): string {
-  const key = createHash('sha1').update(source).digest('hex').slice(0, 16)
-  return key + '-gain' + String(clampSoundVolume(volume)) + '.wav'
+  return soundCacheKey(source) + '-gain' + String(clampSoundVolume(volume)) + '.wav'
 }
 
 /** Where volume-scaled copies live: one per source path and volume percentage. */
@@ -468,6 +489,7 @@ function transcodeToWav(source: string, target: string, ffmpeg: string): Promise
         windowsHide: true,
         stdio: 'ignore',
       })
+      trackCacheWriter(child, target)
       timer = setTimeout(() => {
         try {
           child.kill()
@@ -477,7 +499,7 @@ function transcodeToWav(source: string, target: string, ffmpeg: string): Promise
         finish(null)
       }, 15000)
       child.on('error', () => {
-        rmSync(partial, { force: true })
+        discardPartial(partial)
         finish(null)
       })
       child.on('close', code => {
@@ -486,11 +508,11 @@ function transcodeToWav(source: string, target: string, ffmpeg: string): Promise
             renameSync(partial, target)
             finish(target)
           } catch {
-            rmSync(partial, { force: true })
+            discardPartial(partial)
             finish(null)
           }
         } else {
-          rmSync(partial, { force: true })
+          discardPartial(partial)
           finish(null)
         }
       })
@@ -536,17 +558,32 @@ async function prepareScaledWav(source: string, volume: unknown): Promise<string
       renameSync(partial, target)
     } catch {
       if (!existsSync(target)) throw new Error('cache rename failed')
-      rmSync(partial, { force: true })
+      discardPartial(partial)
     }
     return target
   } catch {
-    rmSync(partial, { force: true })
+    discardPartial(partial)
     return null
   }
 }
 
 /** A sound file name must be a plain name: no separators, no traversal. */
 const SAFE_SOUND_NAME = /^[^\\/:*?"<>|]+$/
+
+function isSoundFileName(file: string): boolean {
+  return SAFE_SOUND_NAME.test(file) && CUSTOM_EXTENSIONS.includes(extname(file).toLowerCase())
+}
+
+// Windows accepts aliases and casing variants. Only the listed spelling
+// identifies the exact path key used for playback and cache invalidation.
+function isLibraryFile(directory: string, file: string): boolean {
+  try {
+    return lstatSync(directory).isDirectory() && readdirSync(directory).includes(file)
+      && lstatSync(join(directory, file)).isFile()
+  } catch {
+    return false
+  }
+}
 
 /** The characters Windows refuses in a file name, plus control codes. */
 const UNSAFE_FILE_CHARS = /[\\/:*?"<>|\u0000-\u001f]/g
@@ -598,20 +635,22 @@ interface LibraryItem {
 function listSoundFolder(dir: string, prefix: string): LibraryItem[] {
   let names: string[] = []
   try {
+    if (!lstatSync(dir).isDirectory()) return []
     names = readdirSync(dir)
   } catch {
     return []
   }
   const items: LibraryItem[] = []
   for (const file of names) {
-    if (!SAFE_SOUND_NAME.test(file)) continue
-    if (!CUSTOM_EXTENSIONS.some(extension => file.toLowerCase().endsWith(extension))) continue
+    if (!isSoundFileName(file)) continue
     try {
+      const entry = lstatSync(join(dir, file))
+      if (!entry.isFile()) continue
       items.push({
         id: prefix + ':' + file,
         name: file.replace(/\.[^.]+$/, ''),
         file,
-        bytes: statSync(join(dir, file)).size,
+        bytes: entry.size,
       })
     } catch {
       // Vanished between listing and measuring.
@@ -627,16 +666,22 @@ function listSoundFolder(dir: string, prefix: string): LibraryItem[] {
  */
 function importSound(source: string): { name: string } | { error: string } {
   if (!isAbsolute(source) || !existsSync(source)) return { error: 'file not found' }
-  const lower = source.toLowerCase()
-  if (!CUSTOM_EXTENSIONS.some(extension => lower.endsWith(extension))) return { error: 'unsupported format' }
+  if (!CUSTOM_EXTENSIONS.includes(extname(source).toLowerCase())) return { error: 'unsupported format' }
   const extension = extname(source)
   const base = soundNameStem(basename(source, extension)) || 'sound'
   const dir = customSoundDir()
-  mkdirSync(dir, { recursive: true })
-  let name = base + extension
-  for (let index = 2; existsSync(join(dir, name)); index += 1) name = base + ' ' + String(index) + extension
-  copyFileSync(source, join(dir, name))
-  return { name }
+  try {
+    mkdirSync(dir, { recursive: true })
+    if (!lstatSync(dir).isDirectory()) return { error: 'invalid directory' }
+    let name = base + extension
+    for (let index = 2; existsSync(join(dir, name)); index += 1) name = base + ' ' + String(index) + extension
+    const target = join(dir, name)
+    if (!invalidateSoundCaches(target)) return { error: 'cache busy' }
+    copyFileSync(source, target, constants.COPYFILE_EXCL)
+    return { name }
+  } catch {
+    return { error: 'import failed' }
+  }
 }
 
 /**
@@ -647,9 +692,13 @@ function importSound(source: string): { name: string } | { error: string } {
 function deleteSound(id: unknown): boolean {
   if (typeof id !== 'string' || !id.startsWith('custom:')) return false
   const file = id.slice(7)
-  if (!SAFE_SOUND_NAME.test(file)) return false
+  if (!isSoundFileName(file)) return false
+  const directory = customSoundDir()
+  const source = join(directory, file)
   try {
-    rmSync(join(customSoundDir(), file), { force: true })
+    if (existsSync(source) && !isLibraryFile(directory, file)) return false
+    if (!invalidateSoundCaches(source)) return false
+    rmSync(source, { force: true })
     return true
   } catch {
     return false
@@ -664,10 +713,10 @@ function deleteSound(id: unknown): boolean {
 export function renameSound(id: unknown, raw: unknown): { name: string } | { problem: string } {
   if (typeof id !== 'string' || !id.startsWith('custom:')) return { problem: 'unknown sound' }
   const file = id.slice(7)
-  if (!SAFE_SOUND_NAME.test(file)) return { problem: 'unknown sound' }
+  if (!isSoundFileName(file)) return { problem: 'unknown sound' }
   const directory = customSoundDir()
   const source = join(directory, file)
-  if (!existsSync(source)) return { problem: 'missing' }
+  if (!isLibraryFile(directory, file)) return { problem: 'missing' }
   if (typeof raw !== 'string') return { problem: 'bad name' }
   const extension = extname(file)
   const typed = raw.toLowerCase().endsWith(extension.toLowerCase())
@@ -683,7 +732,9 @@ export function renameSound(id: unknown, raw: unknown): { name: string } | { pro
   }
   if (name === file) return { name: file }
   try {
-    renameSync(source, join(directory, name))
+    const target = join(directory, name)
+    if (!invalidateSoundCaches(source, target)) return { problem: 'cache busy' }
+    renameSync(source, target)
   } catch {
     return { problem: 'rename failed' }
   }
@@ -834,7 +885,7 @@ function handleImportSound(req: IncomingMessage, res: ServerResponse): void {
       return
     }
     const result = importSound(parsed.value.file)
-    note('import sound: ' + ('name' in result ? result.name : result.error))
+    note('name' in result ? 'sound imported' : 'sound import failed')
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify(result))
   })
@@ -863,7 +914,7 @@ function handleDeleteSound(req: IncomingMessage, res: ServerResponse): void {
       return
     }
     const ok = deleteSound(parsed.value.id)
-    note('delete sound: ' + parsed.value.id + ' -> ' + String(ok))
+    note(ok ? 'sound deleted' : 'sound delete failed')
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify({ ok }))
   })
@@ -892,7 +943,7 @@ function handleRenameSound(req: IncomingMessage, res: ServerResponse): void {
     }
     const result = renameSound(parsed.value.id, parsed.value.name)
     const ok = 'name' in result
-    note('rename sound: ' + parsed.value.id + ' -> ' + parsed.value.name + ' = ' + String(ok))
+    note(ok ? 'sound renamed' : 'sound rename failed')
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify(ok ? { ok: true, name: result.name } : { ok: false, problem: result.problem }))
   })
@@ -903,6 +954,34 @@ function handleRenameSound(req: IncomingMessage, res: ServerResponse): void {
 const CACHE_NAMES: Record<SoundCacheKind, RegExp> = {
   transcode: /^[0-9a-f]{16}\.wav(?:\.part)?$/,
   volume: /^[0-9a-f]{16}-gain(?!50\.)(?:[1-9][0-9]?|100)\.wav(?:\.part)?$/,
+}
+
+/** Only remove this sound's regular, recognized WAVs and unfinished copies. */
+function invalidateSoundCaches(...sources: string[]): boolean {
+  const directory = soundCacheDir()
+  const keys = new Set(sources.map(soundCacheKey))
+  for (const target of cacheWriters.values()) {
+    if (keys.has(basename(target, '.wav'))) return false
+  }
+  let names: string[]
+  try {
+    if (!lstatSync(directory).isDirectory()) return false
+    names = readdirSync(directory)
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT'
+  }
+  for (const name of names) {
+    if (!keys.has(name.slice(0, 16))) continue
+    if (!CACHE_NAMES.transcode.test(name) && !CACHE_NAMES.volume.test(name)) continue
+    const path = join(directory, name)
+    try {
+      if (!lstatSync(path).isFile()) return false
+      unlinkSync(path)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return false
+    }
+  }
+  return true
 }
 
 function handleSoundCache(kind: SoundCacheKind, req: IncomingMessage, res: ServerResponse): void {
@@ -980,7 +1059,7 @@ function handleTextTemplates(req: IncomingMessage, res: ServerResponse): void {
     }
     if (parsed.value.action === 'delete') {
       const result = deleteTextTemplate(root, parsed.value.scenario, parsed.value.id)
-      note('delete text: ' + String(parsed.value.scenario) + ' ' + String(parsed.value.id) + ' -> ' + String(result.ok))
+      note(result.ok ? 'text deleted' : 'text delete failed')
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify(result.ok
         ? { ok: true, library: result.library }
@@ -988,7 +1067,7 @@ function handleTextTemplates(req: IncomingMessage, res: ServerResponse): void {
       return
     }
     const result = saveTextTemplate(root, parsed.value.scenario, parsed.value.template, parsed.value.id)
-    note('save text: ' + String(parsed.value.scenario) + ' -> ' + (result.ok ? result.template.id : result.problem))
+    note(result.ok ? 'text saved' : 'text save failed')
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify(result.ok
       ? { ok: true, library: result.library, template: result.template }
@@ -1028,11 +1107,12 @@ function hostSoundOf(sound: unknown, customFile?: unknown): HostSound {
   // compromised renderer can only name a file inside those two folders.
   if (typeof sound === 'string' && (sound.startsWith('custom:') || sound.startsWith('author:'))) {
     const author = sound.startsWith('author:')
-    const file = sound.slice(author ? 7 : 7)
-    if (!SAFE_SOUND_NAME.test(file)) return { event: DEFAULT_EVENT, wav: undefined }
-    const path = join(author ? authorSoundDir() : customSoundDir(), file)
-    if (!existsSync(path)) {
-      note('sound missing: ' + sound)
+    const file = sound.slice(7)
+    if (!isSoundFileName(file)) return { event: DEFAULT_EVENT, wav: undefined }
+    const directory = author ? authorSoundDir() : customSoundDir()
+    const path = join(directory, file)
+    if (!isLibraryFile(directory, file)) {
+      note('sound missing')
       return { event: DEFAULT_EVENT, wav: undefined }
     }
     return { event: '', wav: path }
@@ -1047,7 +1127,7 @@ function hostSoundOf(sound: unknown, customFile?: unknown): HostSound {
       return { event: DEFAULT_EVENT, wav: undefined }
     }
     if (!existsSync(file)) {
-      note('custom sound missing: ' + file)
+      note('custom sound missing')
       return { event: DEFAULT_EVENT, wav: undefined }
     }
     return { event: '', wav: file }
@@ -1310,7 +1390,7 @@ async function showHostToast(
       // No scheme wav: keep the audible event toast rather than silence.
       event = chosen.event
       source = undefined
-      note('sound event unresolved for volume: ' + chosen.event)
+      note('sound event unresolved for volume')
     } else {
       source = resolved
     }
@@ -1357,32 +1437,27 @@ async function showHostToast(
     // child starts and exits cleanly but Windows never shows its toast
     // (measured on this machine, three variants, one toast).
     let output = ''
-    let errors = ''
     child.stdout?.on('data', (chunk: Buffer) => {
       output = (output + chunk.toString()).slice(-4096)
     })
-    // Drained, but remembered: a transcode or playback error only ever shows up
-    // here, and swallowing it made a broken audio path indistinguishable from a
-    // working one.
-    child.stderr?.on('data', (chunk: Buffer) => {
-      errors = (errors + chunk.toString()).slice(-2048)
-    })
+    // Errors can contain paths and notification content. Drain without logging.
     child.stderr?.resume()
     child.on('close', (code, signal) => {
-      const used = parseAumidLine(output) ?? 'unknown'
-      note('host-toast aumid=' + used + ' candidates=' + candidates.join('|'))
+      const used = parseAumidLine(output)
+      const label = used === undefined ? 'unknown' : AUMID_CANDIDATES.includes(used) ? used : 'other'
+      note('host-toast aumid=' + label)
       if (signal === null && typeof code === 'number' && code !== 0) {
-        note('host-toast failed exit=' + String(code) + ' ' + errors.replaceAll(/\s+/g, ' ').trim().slice(0, 240))
+        note('host-toast failed exit=' + String(code))
       }
     })
-    child.on('error', error => {
-      clientReports.push(new Date().toISOString().slice(11, 19) + ' host-toast spawn failed: ' + String(error))
-      while (clientReports.length > REPORT_LIMIT) clientReports.shift()
+    child.on('error', () => {
+      note('host-toast spawn failed')
     })
+    trackCacheWriter(child, wavCache)
     if (media !== undefined) trackSoundPlayer(child)
     child.unref()
-  } catch (error) {
-    clientReports.push(new Date().toISOString().slice(11, 19) + ' host-toast threw: ' + String(error))
+  } catch {
+    note('host-toast threw')
   }
 }
 
@@ -1427,8 +1502,8 @@ function handleHostToast(req: IncomingMessage, res: ServerResponse): void {
         ? { dismissLabel: typeof parsed.dismissLabel === 'string' && parsed.dismissLabel !== '' ? parsed.dismissLabel : 'OK' }
         : undefined
       void showHostToast(title, text, parsed.sound, (parsed as { file?: unknown }).file, sticky, hostToastTag(parsed.tag), parsed.volume)
-        .catch(error => {
-          note('host-toast failed: ' + String(error))
+        .catch(() => {
+          note('host-toast failed')
         })
       res.writeHead(204)
       res.end()
@@ -1531,13 +1606,14 @@ async function playHostSound(chosen: HostSound, volume?: unknown): Promise<void>
     })
     child.stdout?.resume()
     child.stderr?.resume()
-    child.on('error', error => {
-      note('sound spawn failed: ' + String(error))
+    child.on('error', () => {
+      note('sound spawn failed')
     })
+    trackCacheWriter(child, wavCache)
     trackSoundPlayer(child)
     child.unref()
-  } catch (error) {
-    note('sound spawn threw: ' + String(error))
+  } catch {
+    note('sound spawn threw')
   }
 }
 
@@ -1579,8 +1655,8 @@ function handleSound(req: IncomingMessage, res: ServerResponse): void {
     const chosen = hostSoundOf(sound)
     if (chosen.wav !== undefined) {
       void playHostSound(chosen, volume)
-        .catch(error => {
-          note('sound failed: ' + String(error))
+        .catch(() => {
+          note('sound failed')
         })
         .finally(() => {
           res.writeHead(204)
@@ -1596,14 +1672,14 @@ function handleSound(req: IncomingMessage, res: ServerResponse): void {
     }
     void resolveEventWav(chosen.event).then(wav => {
       if (wav === '') {
-        note('sound-only: event unresolved, staying silent: ' + chosen.event)
+        note('sound-only: event unresolved, staying silent')
         res.writeHead(204)
         res.end()
         return
       }
       void playHostSound({ event: '', wav }, volume)
-        .catch(error => {
-          note('sound failed: ' + String(error))
+        .catch(() => {
+          note('sound failed')
         })
         .finally(() => {
           res.writeHead(204)
@@ -1627,19 +1703,13 @@ function handleReport(req: IncomingMessage, res: ServerResponse): void {
     return
   }
   let body = ''
-  // Same `StringDecoder` requirement as `handleHostToast`: a multi-byte UTF-8
-  // character split across chunks must be decoded as one unit, and the size
-  // budget must hold even when one chunk is larger than what remains.
   req.setEncoding('utf8')
-  req.on('data', chunk => {
-    if (body.length >= 2048) return
-    body += String(chunk)
-    if (body.length > 2048) body = body.slice(0, 2048)
+  req.on('data', (chunk: string) => {
+    // Reject oversized messages in full, even if they start with a valid event.
+    if (body.length <= 128) body += chunk.slice(0, 129 - body.length)
   })
   req.on('end', () => {
-    const stamp = new Date().toISOString().slice(11, 19)
-    clientReports.push(stamp + ' ' + body.slice(0, 300))
-    while (clientReports.length > REPORT_LIMIT) clientReports.shift()
+    if (isClientEvent(body)) note(body)
     res.writeHead(204)
     res.end()
   })
@@ -1668,8 +1738,7 @@ interface SessionsProbe {
 
 /**
  * Answer the diagnostics route: is the `notify` unit registered in the very
- * registry the session controller reads, and what keys does that registry
- * publish for the newest sessions?
+ * registry the session controller reads, and is title state available?
  * @param ctx - host cordis context.
  * @param req - the raw request.
  * @param res - the raw response.
@@ -1693,21 +1762,17 @@ function handleDebug(
     report['sessionCount'] = sessions.length
     const rows: Record<string, unknown>[] = []
     for (const session of sessions.slice(0, 3)) {
-      const row: Record<string, unknown> = { id: String((session as { id?: unknown }).id) }
+      const row: Record<string, unknown> = {}
       try {
         row['notifyState'] = handle?.stateOf(session) === undefined ? 'absent' : 'present'
-      } catch (error) {
-        row['notifyState'] = 'error: ' + String(error)
+      } catch {
+        row['notifyState'] = 'error'
       }
       try {
-        // The snapshot is the non-deprecated read face; the title unit belongs to
-        // another plugin, so its presence is read off the keys rather than asked
-        // for by name.
-        const keys = Object.keys(registry?.snapshot?.(session)?.values ?? {})
-        row['snapshotKeys'] = keys
-        row['titleState'] = keys.includes('title') ? 'present' : 'absent'
-      } catch (error) {
-        row['snapshotKeys'] = 'error: ' + String(error)
+        const values = registry?.snapshot?.(session)?.values ?? {}
+        row['titleState'] = Object.hasOwn(values, 'title') ? 'present' : 'absent'
+      } catch {
+        row['titleState'] = 'error'
       }
       rows.push(row)
     }
@@ -1720,13 +1785,13 @@ function handleDebug(
     // Sound plumbing: without ffmpeg a non-wav custom sound has no way to play,
     // and this is the only place that fact is visible.
     report['media'] = {
-      ffmpeg: findFfmpeg() === '' ? null : findFfmpeg(),
+      ffmpeg: findFfmpeg() !== '',
       soundPlayers: soundPlayers.size,
     }
-  } catch (error) {
-    report['error'] = String(error)
+  } catch {
+    report['error'] = 'diagnostics unavailable'
   }
-  res.writeHead(200, { 'content-type': 'application/json' })
+  res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
   res.end(JSON.stringify(report))
 }
 

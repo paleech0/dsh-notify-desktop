@@ -14,6 +14,8 @@ import {
   IMPORT_SOUND_ROUTE,
   PICK_FILE_ROUTE,
   REPORT_ROUTE,
+  isClientEvent,
+  type ClientEvent,
   SILENCE_ROUTE,
   SOUND_CACHE_ROUTE,
   VOLUME_CACHE_ROUTE,
@@ -32,7 +34,8 @@ import { SCENARIOS } from './scenario-config.ts'
  * it over plain HTTP.
  * @param line - the line to report.
  */
-export function report(line: string): void {
+export function report(line: ClientEvent): void {
+  if (!isClientEvent(line)) return
   console.info('[dsh-notify] ' + line)
   try {
     const fetchImpl = globalThis.fetch
@@ -364,14 +367,12 @@ function dispatchToast(request: ToastRequest, kind: 'preview' | 'toast'): boolea
   // toast is recorded. Use the renderer only when the host cannot accept the
   // request at all (for example, no fetch).
   if (requestHostToast(request)) {
-    report(kind === 'preview'
-      ? 'preview delegated to host: sound=' + request.sound
-      : 'toast delegated to host: ' + request.title)
+    report(kind === 'preview' ? 'preview delegated to host' : 'toast delegated to host')
     return true
   }
   const api = notificationsApi()
   if (api === undefined) {
-    report('toast no-api ' + request.title)
+    report('toast no-api')
     return false
   }
   // Never gate on the permission string alone: Electron reports 'default' for a
@@ -379,9 +380,9 @@ function dispatchToast(request: ToastRequest, kind: 'preview' | 'toast'): boolea
   // toast of every app run (measured on 0.2.0-rc.2). Construct anyway and let
   // the platform's own answer show up as onshow/onerror.
   if (api.permission !== 'granted') {
-    report('toast permission=' + api.permission + ' attempting anyway: ' + request.title)
+    report('toast permission requested')
     void api.requestPermission().then(next => {
-      report('toast permission-after-request=' + next)
+      report(`notification permission=${next}`)
     }, () => undefined)
   }
   try {
@@ -393,21 +394,20 @@ function dispatchToast(request: ToastRequest, kind: 'preview' | 'toast'): boolea
       // sound event, so per-situation sounds require the host path above.
       silent: request.sound === 'silent' || clampSoundVolume(request.volume) <= 0,
     })
-    report('toast created perm=' + api.permission + ' tag=' + request.tag)
+    report('toast created')
     notification.onshow = () => {
-      report('toast shown: ' + request.title)
+      report('toast shown')
     }
     notification.onerror = () => {
-      report('toast rejected by the platform: ' + request.title)
+      report('toast rejected')
     }
     notification.onclick = () => {
-      report('toast clicked: ' + request.title)
+      report('toast clicked')
       request.onClick()
     }
     return true
-  } catch (error) {
-    // A failing toast must never break the session that triggered it.
-    report('toast threw: ' + String(error))
+  } catch {
+    report('toast failed')
     return false
   }
 }

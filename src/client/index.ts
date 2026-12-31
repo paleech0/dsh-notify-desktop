@@ -177,7 +177,7 @@ export function apply(ctx: ClientContext): void {
   // The shell reports 'default' on a fresh app start; without this request the
   // first toast of every app run is dropped by the renderer.
   void ensureNotificationPermission().then(permission => {
-    report('notification permission=' + permission)
+    report(`notification permission=${permission}`)
   })
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-notify-desktop: dictionaries')
   const store = createSettingsStore()
@@ -351,7 +351,7 @@ export function apply(ctx: ClientContext): void {
     const choice = settings.texts[scenario]
     const template = choice === DEFAULT_TEXT_CHOICE ? undefined : templateOf(texts.getSnapshot(), scenario, choice)
     if (choice !== DEFAULT_TEXT_CHOICE && template === undefined) {
-      report('text template missing: ' + scenario + ' ' + choice + ' -> default')
+      report('text template missing')
     }
     return {
       title: renderTitle(template?.title ?? DEFAULT_TITLE_TEMPLATE, parts),
@@ -406,7 +406,6 @@ export function apply(ctx: ClientContext): void {
     if (legacy === null) return
     const name = t('notify.legacyTextName')
     const nextTexts = { ...settings.texts }
-    let migrated = 0
     for (const scenario of SCENARIO_IDS) {
       if (!scenarioEnabled(settings, scenario)) continue
       const library = texts.getSnapshot()
@@ -418,14 +417,13 @@ export function apply(ctx: ClientContext): void {
       if (library[scenario].length >= TEXT_LIMIT_PER_SCENARIO) continue
       const saved = await texts.save(scenario, { name, title: legacy.title, body: legacy.body })
       if (!saved.ok) {
-        report('legacy text migration failed: ' + scenario + ' ' + saved.problem)
+        report('legacy text migration failed')
         return
       }
       nextTexts[scenario] = saved.template.id
-      migrated += 1
     }
     store.update({ texts: nextTexts, legacyText: null })
-    report('legacy text migrated into ' + String(migrated) + ' situation(s)')
+    report('legacy text migrated')
   }
 
   /** One ask that may deserve a toast, from either source. */
@@ -474,7 +472,7 @@ export function apply(ctx: ClientContext): void {
     // the error arrives. Do not toast or start a reminder for that phantom ask;
     // this is not a user preference, so exemptions cannot override it.
     if (sessionOrigin === 'subagent' && ask.kind === 'question') {
-      report('pending ' + ask.kind + ' ' + ask.requestId + ' (' + ask.source + ') -> suppressed (subagent question unavailable)')
+      report('pending subagent suppressed')
       return
     }
     const state = sessions.list.getSnapshot()
@@ -484,7 +482,6 @@ export function apply(ctx: ClientContext): void {
     // The `silent` gear drops a non-exempt child's waits entirely: no toast, and
     // no wait entry either, so its reminder cannot fire later.
     const silencedChild = !exempt && sessionOrigin === 'subagent' && settings.subagentMode === 'silent'
-    const where = ask.kind + ' ' + ask.requestId + ' (' + ask.source + ')'
     // Older service asks can lack a session or a call id. Only compare their
     // wording with the opposite source, never two distinct identified calls.
     const projected = ask.source === 'projection'
@@ -493,7 +490,7 @@ export function apply(ctx: ClientContext): void {
     const shared = askKey(ask.summary)
     const twin = (projected ? 'host:' : 'projection:') + shared
     if (fallback && recentlyKeyed(recentQuestions, twin, now, ASK_TWIN_MS)) {
-      report('pending ' + where + ' twin of the other source -> suppressed')
+      report('pending duplicate')
       return
     }
     const decision = decideNotification({
@@ -527,10 +524,8 @@ export function apply(ctx: ClientContext): void {
     }
     const mutedViewed = decision === null && !exempt
       && !sessionInScope(settings.viewedSessionMode, viewed.has(ask.sessionId), focused)
-    const delivery = decision === null
-      ? (silencedChild ? 'suppressed (subagent silent)' : mutedViewed ? 'suppressed (viewed session)' : 'suppressed')
-      : isSoundOnly(effective) ? 'sound-only' : 'toast'
-    report('pending ' + where + ' focused=' + String(focused) + ' -> ' + delivery)
+    report(decision !== null ? (isSoundOnly(effective) ? 'pending sound-only' : 'pending toast')
+      : silencedChild ? 'pending subagent suppressed' : mutedViewed ? 'pending viewed suppressed' : 'pending suppressed')
     if (decision === null) return
     deliver(effective, decision, {
       sessionId: ask.sessionId,
@@ -607,10 +602,7 @@ export function apply(ctx: ClientContext): void {
       lastProjection.set(id, projection)
       const { match, effective } = forSession(settings, state, id)
       const sessionExempt = match !== undefined
-      // The cheap shape is the whole comparison key. Building the pending id
-      // list and the workspace name for every session on every tick was the
-      // bulk of this loop's work, and neither is needed until something changed
-      // or a toast is actually composed.
+      // Compare locally. Neither the session id nor the projection is logged.
       const shape = projection === undefined
         ? 'absent'
         : projection.turn + '/' + projection.reason + '/pending:' + String(projection.pending.length)
@@ -619,9 +611,7 @@ export function apply(ctx: ClientContext): void {
       // evict the interesting ones.
       if (projection !== undefined && seenShape.get(id) !== shape) {
         seenShape.set(id, shape)
-        const ownList = projection.pending.map(entry => entry.kind + ':' + entry.requestId).join('|')
-        report('scan ' + id.slice(0, 12) + ' projection=' + shape
-          + ' own=[' + ownList + '] focused=' + String(focused))
+        report('projection updated')
       }
 
       // --- finished turns -------------------------------------------------
@@ -631,8 +621,7 @@ export function apply(ctx: ClientContext): void {
       // A turn the fold only just caught up with is history, not news.
       const turnIsFresh = projection !== undefined && isFresh(projection.updatedAt, now)
       if (advanced.fresh && projection !== undefined && !turnIsFresh) {
-        report('turn ' + String(projection.turn) + ' reason=' + String(projection.reason)
-          + ' stale (' + String(Math.max(0, Math.round((now - projection.updatedAt) / 1000))) + 's old) -> suppressed')
+        report('turn stale')
       }
       if (advanced.fresh && projection !== undefined && turnIsFresh) {
         const reason = asReason(projection.reason)
@@ -654,11 +643,8 @@ export function apply(ctx: ClientContext): void {
         const mutedSubagent = decision === null && !sessionExempt && sessionOrigin === 'subagent'
         const mutedViewed = decision === null && !sessionExempt
           && !sessionInScope(settings.viewedSessionMode, isViewedSession, focused)
-        const delivery = decision === null
-          ? (mutedSubagent ? 'suppressed (subagent ' + settings.subagentMode + ')' : mutedViewed ? 'suppressed (viewed session)' : 'suppressed')
-          : isSoundOnly(effective) ? 'sound-only' : 'toast'
-        report('turn ' + String(projection.turn) + ' reason=' + String(reason)
-          + ' focused=' + String(focused) + ' -> ' + delivery)
+        report(decision !== null ? (isSoundOnly(effective) ? 'turn sound-only' : 'turn toast')
+          : mutedSubagent ? 'turn subagent suppressed' : mutedViewed ? 'turn viewed suppressed' : 'turn suppressed')
         if (decision !== null) {
           deliver(effective, decision, {
             sessionId: id,
@@ -718,7 +704,7 @@ export function apply(ctx: ClientContext): void {
       for (const entry of arrivals) {
         if (!askIsFresh) {
           if (resumeWait(waitKey(id, entry.requestId))) continue
-          report('pending ' + entry.kind + ' ' + entry.requestId + ' (projection) stale -> suppressed')
+          report('pending stale')
           continue
         }
         notifyAsk({
@@ -959,13 +945,13 @@ export function apply(ctx: ClientContext): void {
     const sound = scenarioSound(settings, scenario)
     const volume = settings.volumes[scenario]
     if (isSoundOnly(settings)) {
-      report('preview sound-only: ' + scenario + ' sound=' + sound)
+      report('preview sound-only')
       playSoundOnly(sound, volume)
       return
     }
     const parts = previewParts(scenario)
     const text = textFor(scenario, parts)
-    report('preview ' + scenario + ' mode=' + settings.mode + ' sound=' + sound)
+    report('preview toast')
     previewToast({
       title: text.title,
       body: text.body,

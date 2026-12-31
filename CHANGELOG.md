@@ -16,10 +16,17 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - Cover DSH desktop 0.4.0-alpha.2 through 0.4.0 (`>=0.4.0-alpha.2 <0.4.1-0`) in the compatibility declaration alongside `^0.3.0-rc.1`; DSH desktop 0.4.0-rc.2 needed no compatibility code changes. See the [RC.2 verification record](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md).
 - Group Volume cache and Transcode cache under a collapsible Cache management section after Custom texts. Each reports and clears only its own files, including unfinished copies.
 - Simplify README descriptions that repeated what the screenshots already show, without changing the tone or the behavior notes.
+- Refresh the README card screenshots for the final settings layout, including the collapsed Cache management section below Custom texts.
+
+### Fixed
+
+- Clear a custom sound’s volume and transcode caches when it is deleted or renamed. Discard stale copies before reusing a filename and refresh both usage counts while Cache management is open.
+- Limit client reports to predefined events. Keep notification text, session and request IDs, filenames, local paths, custom identity overrides and raw errors out of diagnostics. The debug field `media.ffmpeg` now reports availability as a boolean.
+- Redact local installation paths in five earlier verification records.
 
 ### Compatibility
 
-- **Live-tested on DSH desktop 0.4.0-rc.2** with plugin 0.4.6. The complete record, including the live checks and limits, is in [docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md).
+- Earlier builds of plugin 0.4.6 were tested live on DSH desktop 0.4.0-rc.2. The latest cache and diagnostic changes were checked in isolation. The complete record, including the live checks and limits, is in [docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md](docs/acceptance/2026-12-31-dsh-0.4.0-rc.2-compat.md).
 
 ## [0.4.5] - 2026-12-27
 

@@ -5,7 +5,7 @@
  */
 import type { SoundId } from '../types.ts';
 import type { SoundLibrary } from '../types.ts';
-import { type SoundCacheKind } from '../protocol.ts';
+import { type ClientEvent, type SoundCacheKind } from '../protocol.ts';
 import type { NotifyScenario } from '../scenarios.ts';
 import { SCENARIOS } from './scenario-config.ts';
 /**
@@ -15,7 +15,7 @@ import { SCENARIOS } from './scenario-config.ts';
  * it over plain HTTP.
  * @param line - the line to report.
  */
-export declare function report(line: string): void;
+export declare function report(line: ClientEvent): void;
 export type TitleKey = (typeof SCENARIOS)[NotifyScenario]['title'];
 export declare function shortScenarioKey(scenario: NotifyScenario): TitleKey;
 /**

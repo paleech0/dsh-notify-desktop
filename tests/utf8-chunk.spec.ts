@@ -7,22 +7,23 @@
  * (`setEncoding('utf8')`) — appending `String(chunk)` per Buffer independently
  * turns every split character into U+FFFD (measured on this machine with
  * `Readable.from([first, second])`). These tests deliberately split a Chinese
- * character mid-sequence and assert each handler reassembles the exact text.
+ * character mid-sequence and check toast delivery and diagnostic privacy separately.
  *
  * Observability, chosen so no PowerShell spawn or toast is actually raised:
  * - `handleHostToast`'s only post-decode side effect is the `spawn` of the
  *   toast script with the XML in `DSH_NOTIFY_XML`; the child is mocked and the
  *   env is read from the captured call.
- * - `handleReport` pushes the raw body into the module-private client-report
- *   ring, which the diagnostics route (`/dsh-notify/debug`) mirrors as
- *   `report.client` — the route is driven to read the ring back.
+ * - The report route must discard free text even when split across chunks.
  */
 import { Readable } from 'node:stream'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { apply, DEBUG_ROUTE } from '../src/index.ts'
-import { FOCUS_HEADER, HOST_TOAST_ROUTE, REPORT_ROUTE } from '../src/protocol.ts'
+import { DELETE_SOUND_ROUTE, FOCUS_HEADER, HOST_TOAST_ROUTE, REPORT_ROUTE } from '../src/protocol.ts'
 
 vi.mock('node:child_process', async () => {
   const { EventEmitter: Emitter } = await import('node:events')
@@ -103,7 +104,12 @@ async function captureRoutes(): Promise<RouteTable> {
       })
     },
     on: () => () => undefined,
-    get: () => undefined,
+    get: (name: string) => name === 'sessions'
+      ? { list: () => [{ id: 'private-session' }, { id: 'private-failure' }] }
+      : { snapshot: (session: { id: string }) => {
+        if (session.id === 'private-failure') throw new Error('private-exception')
+        return { values: { title: 'private-title', 'private-key': true } }
+      } },
   }
   await apply(ctx as never, { registerIdentity: false })
   return routes
@@ -156,6 +162,37 @@ beforeEach(async () => {
 })
 
 describe('handleHostToast — UTF-8 chunk boundary', () => {
+  it('keeps the source until an active cache writer closes, then removes its partial file', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-notify-writer-'))
+    vi.stubEnv('LOCALAPPDATA', root)
+    try {
+      const folder = join(root, 'dsh-notify', 'custom')
+      mkdirSync(folder, { recursive: true })
+      const source = join(folder, 'busy.mp3')
+      writeFileSync(source, 'source')
+      const id = 'custom:busy.mp3'
+      const remove = async () => JSON.parse((await driveChunked(routes, DELETE_SOUND_ROUTE, [Buffer.from(JSON.stringify({ id }))])).body)
+      await driveChunked(routes, HOST_TOAST_ROUTE, [Buffer.from(JSON.stringify({ title: 'test', sound: id }))])
+      const call = vi.mocked(spawn).mock.calls.at(-1)
+      const child = vi.mocked(spawn).mock.results.at(-1)?.value
+      const target = (call?.[2] as { env: Record<string, string> }).env['DSH_NOTIFY_WAVCACHE']
+      expect(target?.startsWith(join(root, 'dsh-notify', 'sounds'))).toBe(true)
+      mkdirSync(join(root, 'dsh-notify', 'sounds'), { recursive: true })
+      writeFileSync(target + '.part', 'partial')
+      try {
+        expect(await remove()).toMatchObject({ ok: false })
+        expect(existsSync(source)).toBe(true)
+      } finally {
+        child.emit('close', 0, null)
+      }
+      expect(await remove()).toMatchObject({ ok: true })
+      expect(existsSync(target + '.part')).toBe(false)
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('reassembles a Chinese title split mid-character and toasts the exact text', async () => {
     const body = JSON.stringify({ title: '中文标题', body: '正文内容', sound: false })
     const [first, second] = splitInsideChinese(body)
@@ -223,16 +260,40 @@ describe('diagnostics route identity field', () => {
 })
 
 describe('handleReport — UTF-8 chunk boundary', () => {
-  it('reassembles a split Chinese body and lands the exact text in the report ring', async () => {
+  it('drops free-form input and accepts only complete known events', async () => {
     const body = JSON.stringify({ title: '中文标题', body: '正文内容', sound: false })
-    const [first, second] = splitInsideChinese(body)
-    const res = await driveChunked(routes, REPORT_ROUTE, [first, second])
+    const res = await driveChunked(routes, REPORT_ROUTE, splitInsideChinese(body))
     expect(res.status).toBe(204)
-    expect(res.ended).toBe(true)
+    await driveChunked(routes, REPORT_ROUTE, [Buffer.from('client bundle loaded\nprivate-tail')])
+    await driveChunked(routes, REPORT_ROUTE, [Buffer.from('client bundle '), Buffer.from('loaded')])
     const report = await debug(routes)
-    const client = (report['client'] as string[]) ?? []
-    const last = client.at(-1) ?? ''
-    expect(last).toContain('中文标题')
-    expect(last).not.toContain('\uFFFD')
+    expect(JSON.stringify(report.client)).not.toMatch(/中文标题|正文内容|private-tail|\uFFFD/)
+    expect((report.client as string[]).at(-1)).toContain('client bundle loaded')
+  })
+
+  it('reports projection and player status without ids, arbitrary keys, paths or raw errors', async () => {
+    const report = await debug(routes)
+    expect(report.sessionCount).toBe(2)
+    expect(report.sessions).toMatchObject([{ notifyState: 'present', titleState: 'present' }, { titleState: 'error' }])
+    expect(typeof (report.media as { ffmpeg: unknown }).ffmpeg).toBe('boolean')
+    expect(JSON.stringify(report)).not.toContain('private-')
+  })
+
+  it('keeps child stderr, custom identity overrides and missing file names out of debug', async () => {
+    vi.stubEnv('LOCALAPPDATA', join(tmpdir(), 'dsh-notify-missing-fixture'))
+    const body = JSON.stringify({ title: 'private-title', body: 'private-body', sound: 'custom:private-missing.wav' })
+    try {
+      await driveChunked(routes, HOST_TOAST_ROUTE, [Buffer.from(body)])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    const child = vi.mocked(spawn).mock.results.at(-1)?.value
+    child.stdout.emit('data', Buffer.from('DSH_NOTIFY_AUMID=private-override\n'))
+    child.stderr.emit('data', Buffer.from('private-stderr'))
+    child.emit('close', 2, null)
+    const report = await debug(routes)
+    expect(JSON.stringify(report.client)).toContain('host-toast aumid=other')
+    expect(JSON.stringify(report.client)).toContain('host-toast failed exit=2')
+    expect(JSON.stringify(report.client)).not.toContain('private-')
   })
 })

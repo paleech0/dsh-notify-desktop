@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { HOST_TOAST_ROUTE, SOUND_ROUTE } from '../src/protocol.ts'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { HOST_TOAST_ROUTE, REPORT_ROUTE, SOUND_ROUTE } from '../src/protocol.ts'
 import { clearSoundCache, soundCacheInfo, appWindowFocused, notificationTag, pendingTag, playSoundOnly, reminderTag, previewToast, requestHostToast, shortScenarioKey, showToast, soundLibrary } from '../src/client/notifier.ts'
 import { FOREGROUND_ROUTE } from '../src/protocol.ts'
 
@@ -77,6 +77,29 @@ describe('sound cache transport', () => {
 })
 
 describe('toast rendering', () => {
+  it('keeps titles, tags and sound names in delivery only, including the renderer fallback', () => {
+    const platform = installFake()
+    const reports: string[] = []
+    const logs = vi.spyOn(console, 'info').mockImplementation(() => {})
+    try {
+      const request = { title: 'private-title', body: 'private-body', tag: 'private-tag', sound: 'custom:private-sound.wav' as const, onClick: () => {} }
+      globalThis.fetch = async (url, init) => {
+        if (url === REPORT_ROUTE) reports.push(String(init?.body))
+        return new Response(null, { status: 204 })
+      }
+      showToast(request)
+      previewToast(request)
+      globalThis.fetch = undefined as never
+      showToast(request)
+      platform.click(0)
+      expect(platform.titles).toEqual(['private-title'])
+      expect(reports.length).toBeGreaterThanOrEqual(2)
+      expect(JSON.stringify([reports, logs.mock.calls])).not.toContain('private-')
+    } finally {
+      logs.mockRestore()
+    }
+  })
+
   it('maps all nine scenarios to their short titles', () => {
     expect(shortScenarioKey('completed')).toBe('notify.shortCompleted')
     expect(shortScenarioKey('error')).toBe('notify.shortError')

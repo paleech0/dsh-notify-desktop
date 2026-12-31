@@ -256,8 +256,8 @@ function runReg(
     }
     try {
       child = spawnFn(REG_EXE, [...args], { windowsHide: true })
-    } catch (error) {
-      settle({ status: 'failed', stdout: '', error: 'spawn failed: ' + String(error) })
+    } catch {
+      settle({ status: 'failed', stdout: '', error: 'spawn failed' })
       return
     }
     timer = setTimeout(() => {
@@ -269,8 +269,8 @@ function runReg(
       buffers.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)))
     })
     child.stderr?.resume()
-    child.on('error', error => {
-      settle({ status: 'failed', stdout: '', error: 'spawn failed: ' + String(error) })
+    child.on('error', () => {
+      settle({ status: 'failed', stdout: '', error: 'spawn failed' })
     })
     child.on('close', (code: number | null) => {
       const stdout = decodeRegOutput(Buffer.concat(buffers))
@@ -384,9 +384,9 @@ export async function ensureToastIdentity(deps: IdentityDeps): Promise<void> {
         }
       }
     }
-  } catch (error) {
+  } catch {
     state.registered = false
-    state.error = String(error)
+    state.error = 'identity check failed'
   }
   const summary = state.registered
     ? 'identity ' + (state.writes.length === 0 ? 'current' : 'registered')

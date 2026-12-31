@@ -68,8 +68,7 @@ export function shouldRegisterIdentity(override: string | undefined): boolean {
  * Read the identity the toast child printed.
  *
  * The child writes one `DSH_NOTIFY_AUMID=<id>` line before showing the toast;
- * the host mirrors it into the diagnostics ring, which is the only way to see
- * which identity an installed app actually used.
+ * diagnostics retain built-in ids only and label overrides as other.
  * @param stdout - everything the toast child wrote to stdout.
  * @returns the chosen id, or undefined when the line is absent or empty.
  */

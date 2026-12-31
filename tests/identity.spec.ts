@@ -307,6 +307,12 @@ describe('ensureToastIdentity', () => {
     expect(notes.join('\n')).toContain('identity failed')
   })
 
+  it('removes raw process errors from both identity diagnostics', async () => {
+    const { notes, state } = await run([{ error: new Error('private-path') }])
+    expect(state?.registered).toBe(false)
+    expect(JSON.stringify({ notes, state })).not.toContain('private-path')
+  })
+
   it('treats a query spawn error as an error, not as a missing key (no writes)', async () => {
     const { calls, state } = await run([{ error: new Error('reg.exe missing') }])
     expect(calls).toHaveLength(1)
