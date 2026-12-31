@@ -119,7 +119,7 @@ export declare const zh: {
     readonly 'settings.cache.label': "音量缓存";
     readonly 'settings.cache.hint': "播放时保存调过音量的音效副本，静音（0%）和默认音量（50%）除外。";
     readonly 'settings.cache.transcode': "转换缓存";
-    readonly 'settings.cache.transcodeDesc': "非 WAV 音效首次播放时会转成 WAV。清理不影响原音效，需要时会重新转换。";
+    readonly 'settings.cache.transcodeDesc': "此处用于管理自定义音效产生的缓存。非 WAV 音效首次播放时会转成 WAV。清理不影响原音效，需要时会重新转换。";
     readonly 'settings.cache.unavailable': "暂时无法读取";
     readonly 'settings.cache.empty': "暂无缓存";
     readonly 'settings.cache.inUse': "占用 {size}（{files} 个文件）";
