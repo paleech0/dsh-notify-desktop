@@ -3,6 +3,7 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import { type NotifySettings, type PluginLanguage, type SoundLibrary } from '../types.ts';
 import { type NotifyScenario } from '../scenarios.ts';
 import { type NotifyKey } from './locales.ts';
+import type { SoundCacheKind } from '../protocol.ts';
 import type { SoundCacheInfo } from './notifier.ts';
 import type { SessionChoiceData } from './session-choices.ts';
 import type { SettingsStore } from './settings.ts';
@@ -30,10 +31,10 @@ export interface NotifySectionInjected {
     deleteSound: (id: string) => Promise<boolean>;
     /** Rename one imported sound; resolves to its new id, or null when refused. */
     renameSound: (id: string, name: string) => Promise<string | null>;
-    /** Read the transcoded-wav cache size (null when the host is unreachable). */
-    cacheInfo: () => Promise<SoundCacheInfo | null>;
-    /** Empty the transcoded-wav cache. */
-    clearCache: () => Promise<SoundCacheInfo | null>;
+    /** Read just the selected cache (null for old or unreachable hosts). */
+    cacheInfo: (kind: SoundCacheKind) => Promise<SoundCacheInfo | null>;
+    /** Clear just the selected cache. */
+    clearCache: (kind: SoundCacheKind) => Promise<SoundCacheInfo | null>;
     /** Translate one key in the plugin's own language (not the DSH locale seat). */
     tr: (key: NotifyKey, params?: Record<string, string>) => string;
     /** The language the plugin copy uses right now. */

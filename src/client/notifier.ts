@@ -16,6 +16,8 @@ import {
   REPORT_ROUTE,
   SILENCE_ROUTE,
   SOUND_CACHE_ROUTE,
+  VOLUME_CACHE_ROUTE,
+  type SoundCacheKind,
   SOUND_LIBRARY_ROUTE,
   SOUND_ROUTE,
 } from '../protocol.ts'
@@ -306,7 +308,7 @@ export function deleteSound(id: string): Promise<boolean> {
     .then((payload: unknown) => (payload as { ok?: unknown } | null)?.ok === true, () => false)
 }
 
-/** What the transcoded-wav cache currently costs. */
+/** Space used or freed by one cache. */
 export interface SoundCacheInfo {
   /** How many cached wavs exist. */
   readonly files: number
@@ -314,36 +316,27 @@ export interface SoundCacheInfo {
   readonly bytes: number
 }
 
-/**
- * Read the sound-cache size from the host.
- * @returns the file count and total bytes, or null when the host is unreachable.
- */
-export function soundCacheInfo(): Promise<SoundCacheInfo | null> {
-  const fetchImpl = globalThis.fetch
-  if (fetchImpl === undefined) return Promise.resolve(null)
-  return fetchImpl(SOUND_CACHE_ROUTE, { headers: { [FOCUS_HEADER]: '1' } })
-    .then(response => (response.ok ? response.json() : null))
-    .then((payload: unknown) => {
-      const info = payload as Partial<SoundCacheInfo> | null
-      return typeof info?.files === 'number' && typeof info.bytes === 'number' ? info as SoundCacheInfo : null
-    }, () => null)
+async function requestCache(kind: SoundCacheKind, method: 'GET' | 'POST'): Promise<SoundCacheInfo | null> {
+  const route = kind === 'volume' ? VOLUME_CACHE_ROUTE : SOUND_CACHE_ROUTE
+  try {
+    const response = await fetch(route, { method, headers: { [FOCUS_HEADER]: '1' } })
+    if (!response.ok) return null
+    const info = await response.json()
+    // An older host returns combined totals. Never enable its clear button.
+    if (info?.kind !== kind) return null
+    const files = method === 'GET' ? info.files : info.removed
+    return typeof files === 'number' && typeof info.bytes === 'number' ? { files, bytes: info.bytes } : null
+  } catch {
+    return null
+  }
 }
 
-/**
- * Empty the sound cache.
- * @returns how many files were removed and how many bytes they held, or null.
- */
-export function clearSoundCache(): Promise<SoundCacheInfo | null> {
-  const fetchImpl = globalThis.fetch
-  if (fetchImpl === undefined) return Promise.resolve(null)
-  return fetchImpl(SOUND_CACHE_ROUTE, { method: 'POST', headers: { [FOCUS_HEADER]: '1' } })
-    .then(response => (response.ok ? response.json() : null))
-    .then((payload: unknown) => {
-      const info = payload as { removed?: unknown; bytes?: unknown } | null
-      return typeof info?.removed === 'number' && typeof info.bytes === 'number'
-        ? { files: info.removed, bytes: info.bytes }
-        : null
-    }, () => null)
+export function soundCacheInfo(kind: SoundCacheKind): Promise<SoundCacheInfo | null> {
+  return requestCache(kind, 'GET')
+}
+
+export function clearSoundCache(kind: SoundCacheKind): Promise<SoundCacheInfo | null> {
+  return requestCache(kind, 'POST')
 }
 
 /**

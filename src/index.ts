@@ -7,7 +7,7 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
@@ -23,6 +23,8 @@ import {
   QUESTIONS_ROUTE,
   SOUND_LIBRARY_ROUTE,
   SOUND_CACHE_ROUTE,
+  VOLUME_CACHE_ROUTE,
+  type SoundCacheKind,
   RENAME_SOUND_ROUTE,
   SOUND_ROUTE,
   REPORT_LIMIT,
@@ -412,7 +414,7 @@ function findFfmpeg(): string {
   return ffmpegPath
 }
 
-/** The folder holding transcoded wavs, one per source path. */
+/** Shared folder for transcoded and volume-adjusted WAVs. */
 function soundCacheDir(): string {
   const root = process.env['LOCALAPPDATA'] ?? process.env['TEMP'] ?? '.'
   return join(root, 'dsh-notify', 'sounds')
@@ -896,59 +898,49 @@ function handleRenameSound(req: IncomingMessage, res: ServerResponse): void {
   })
 }
 
-/**
- * Answer the sound-cache route: GET reports what the cache costs, POST empties
- * it. These files are the plugin's own transcoding output, rebuildable on the
- * next play of the same file.
- * @param req - the raw request.
- * @param res - the raw response.
- */
-function handleSoundCache(req: IncomingMessage, res: ServerResponse): void {
-  const directory = soundCacheDir()
-  let files: string[] = []
-  try {
-    files = readdirSync(directory).filter(name => name.endsWith('.wav'))
-  } catch {
-    // No cache folder yet.
-  }
-  let bytes = 0
-  for (const name of files) {
-    try {
-      bytes += statSync(join(directory, name)).size
-    } catch {
-      // Vanished between listing and measuring.
-    }
-  }
-  if (req.method === 'GET') {
-    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
-    res.end(JSON.stringify({ files: files.length, bytes }))
-    return
-  }
-  if (req.method !== 'POST' || req.headers[FOCUS_HEADER] === undefined) {
+// Keep the existing on-disk keys, including interrupted writes. Neither
+// route accepts a file name or a directory from the caller.
+const CACHE_NAMES: Record<SoundCacheKind, RegExp> = {
+  transcode: /^[0-9a-f]{16}\.wav(?:\.part)?$/,
+  volume: /^[0-9a-f]{16}-gain(?!50\.)(?:[1-9][0-9]?|100)\.wav(?:\.part)?$/,
+}
+
+function handleSoundCache(kind: SoundCacheKind, req: IncomingMessage, res: ServerResponse): void {
+  const clear = req.method === 'POST'
+  if (req.method !== 'GET' && (!clear || req.headers[FOCUS_HEADER] === undefined)) {
     res.writeHead(405)
     res.end()
     return
   }
-  // A transcode interrupted by the eight-second cap leaves a ".part" behind;
-  // the next play overwrites it, but the clear button should reclaim the space.
-  let partials: string[] = []
+
+  const directory = soundCacheDir()
+  let files = 0
+  let bytes = 0
   try {
-    partials = readdirSync(directory).filter(name => name.endsWith('.wav.part'))
-  } catch {
-    // No cache folder yet.
-  }
-  let removed = 0
-  for (const name of [...files, ...partials]) {
-    try {
-      rmSync(join(directory, name), { force: true })
-      removed += 1
-    } catch {
-      // A file another process holds stays; the next clear gets it.
+    if (!lstatSync(directory).isDirectory()) throw new Error('Invalid cache directory')
+    for (const name of readdirSync(directory)) {
+      if (!CACHE_NAMES[kind].test(name)) continue
+      const path = join(directory, name)
+      try {
+        const entry = lstatSync(path)
+        if (!entry.isFile()) continue
+        if (clear) unlinkSync(path)
+        files += 1
+        bytes += entry.size
+      } catch {
+        // Vanished or locked. Only report space actually reclaimed.
+      }
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      res.writeHead(500)
+      res.end()
+      return
     }
   }
-  note('sound cache cleared: ' + String(removed) + ' file(s), ' + String(bytes) + ' bytes')
+  if (clear) note(kind + ' cache cleared: ' + String(files) + ' file(s), ' + String(bytes) + ' bytes')
   res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
-  res.end(JSON.stringify({ removed, bytes }))
+  res.end(JSON.stringify(clear ? { kind, removed: files, bytes } : { kind, files, bytes }))
 }
 
 /** The app-data root every persisted file lives under (`%LOCALAPPDATA%`). */
@@ -1329,7 +1321,7 @@ async function showHostToast(
     if (scaled !== null) {
       media = scaled
     } else {
-      note('volume scale unavailable, playing original: ' + basename(media))
+      note('volume scale unavailable, playing original')
     }
   }
   const audio = event === '' ? '<audio silent="true"/>' : '<audio src="' + event + '"/>'
@@ -1504,8 +1496,7 @@ function resolveEventWav(event: string): Promise<string> {
  * sound-only path (notification mode `sound`, and the audition in that mode).
  * The exact media half of the toast child — same script, same env-var rule,
  * same transcode-then-PlaySync pipeline — tracked and capped the same way.
- * A non-default volume scales a temporary wav copy and deletes it when the
- * child exits.
+ * Non-default playback reuses a cached WAV per source and volume.
  * @param chosen - the sound the host catalog resolved; a sound without a wav
  * is a no-op here.
  * @param volume - the requested percentage; clamped, defaulting to 50.
@@ -1520,7 +1511,7 @@ async function playHostSound(chosen: HostSound, volume?: unknown): Promise<void>
     if (scaled !== null) {
       media = scaled
     } else {
-      note('volume scale unavailable, playing original: ' + basename(media))
+      note('volume scale unavailable, playing original')
     }
   }
   const ffmpeg = media.toLowerCase().endsWith('.wav') ? '' : findFfmpeg()
@@ -1861,8 +1852,12 @@ export async function apply(ctx: Context, options: HostApplyOptions = {}): Promi
       'dsh-notify-desktop: sound rename route',
     )
     scoped.effect(
-      () => scoped.webServer.register({ kind: 'exact', path: SOUND_CACHE_ROUTE, handler: handleSoundCache }),
-      'dsh-notify-desktop: sound cache route',
+      () => scoped.webServer.register({ kind: 'exact', path: SOUND_CACHE_ROUTE, handler: (req, res) => handleSoundCache('transcode', req, res) }),
+      'dsh-notify-desktop: transcode cache route',
+    )
+    scoped.effect(
+      () => scoped.webServer.register({ kind: 'exact', path: VOLUME_CACHE_ROUTE, handler: (req, res) => handleSoundCache('volume', req, res) }),
+      'dsh-notify-desktop: volume cache route',
     )
     scoped.effect(
       () => scoped.webServer.register({ kind: 'exact', path: TEXT_TEMPLATES_ROUTE, handler: handleTextTemplates }),

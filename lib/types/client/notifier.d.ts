@@ -5,6 +5,7 @@
  */
 import type { SoundId } from '../types.ts';
 import type { SoundLibrary } from '../types.ts';
+import { type SoundCacheKind } from '../protocol.ts';
 import type { NotifyScenario } from '../scenarios.ts';
 import { SCENARIOS } from './scenario-config.ts';
 /**
@@ -129,23 +130,15 @@ export declare function renameSound(id: string, name: string): Promise<string | 
  * @returns true when the host removed it.
  */
 export declare function deleteSound(id: string): Promise<boolean>;
-/** What the transcoded-wav cache currently costs. */
+/** Space used or freed by one cache. */
 export interface SoundCacheInfo {
     /** How many cached wavs exist. */
     readonly files: number;
     /** Their total size in bytes. */
     readonly bytes: number;
 }
-/**
- * Read the sound-cache size from the host.
- * @returns the file count and total bytes, or null when the host is unreachable.
- */
-export declare function soundCacheInfo(): Promise<SoundCacheInfo | null>;
-/**
- * Empty the sound cache.
- * @returns how many files were removed and how many bytes they held, or null.
- */
-export declare function clearSoundCache(): Promise<SoundCacheInfo | null>;
+export declare function soundCacheInfo(kind: SoundCacheKind): Promise<SoundCacheInfo | null>;
+export declare function clearSoundCache(kind: SoundCacheKind): Promise<SoundCacheInfo | null>;
 /**
  * Show one toast through the host channel even when the window has focus.
  *

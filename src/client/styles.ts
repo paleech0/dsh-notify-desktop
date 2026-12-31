@@ -262,6 +262,7 @@ export const cssText = `
   white-space: nowrap;
   flex: 0 0 auto;
 }
+.dsh_notify_cacheBlock .dsh_notify_customControls { flex-wrap: wrap; }
 .dsh_notify_cacheBlock .dsh_notify_button[aria-disabled='true'] {
   opacity: 0.45;
   cursor: not-allowed;

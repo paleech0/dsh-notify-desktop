@@ -19,6 +19,7 @@ import {
 } from '../scenarios.ts'
 import { fmt, type NotifyKey } from './locales.ts'
 import type { TemplateParts } from './template.ts'
+import type { SoundCacheKind } from '../protocol.ts'
 import type { SoundCacheInfo } from './notifier.ts'
 import { shortScenarioKey } from './notifier.ts'
 import { SoundPicker } from './SoundPicker.tsx'
@@ -61,10 +62,10 @@ export interface NotifySectionInjected {
   deleteSound: (id: string) => Promise<boolean>
   /** Rename one imported sound; resolves to its new id, or null when refused. */
   renameSound: (id: string, name: string) => Promise<string | null>
-  /** Read the transcoded-wav cache size (null when the host is unreachable). */
-  cacheInfo: () => Promise<SoundCacheInfo | null>
-  /** Empty the transcoded-wav cache. */
-  clearCache: () => Promise<SoundCacheInfo | null>
+  /** Read just the selected cache (null for old or unreachable hosts). */
+  cacheInfo: (kind: SoundCacheKind) => Promise<SoundCacheInfo | null>
+  /** Clear just the selected cache. */
+  clearCache: (kind: SoundCacheKind) => Promise<SoundCacheInfo | null>
   /** Translate one key in the plugin's own language (not the DSH locale seat). */
   tr: (key: NotifyKey, params?: Record<string, string>) => string
   /** The language the plugin copy uses right now. */
@@ -290,6 +291,79 @@ function CardHeading({ title, children, id, folded, toggle, t }: {
   )
 }
 
+/** Each instance owns its requests, usage and feedback, even with both panels open. */
+function useCacheControls(kind: SoundCacheKind, open: boolean, props: NotifySectionProps) {
+  const { tr: t, cacheInfo, clearCache } = props
+  const [info, setInfo] = useState<SoundCacheInfo | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<SoundCacheInfo | 'failed' | 'empty' | null>(null)
+  const revision = useRef(0)
+
+  useEffect(() => {
+    if (!open && kind === 'transcode') return
+    const request = ++revision.current
+    void cacheInfo(kind).catch(() => null).then(next => {
+      if (request === revision.current) setInfo(next)
+    })
+  }, [cacheInfo, kind, open])
+
+  async function clear(): Promise<void> {
+    if (busy || info === null) return
+    if (!info.files) {
+      setResult('empty')
+      return
+    }
+    revision.current++
+    setBusy(true)
+    setResult(null)
+    const removed = await clearCache(kind).catch(() => null)
+    setResult(removed ?? 'failed')
+    if (removed !== null) {
+      const request = ++revision.current
+      const remaining = await cacheInfo(kind).catch(() => null)
+      if (request === revision.current) setInfo(remaining)
+    }
+    setBusy(false)
+  }
+
+  const summary = (key: 'settings.cache.count' | 'settings.cache.inUse'): string => {
+    if (info === null) return t('settings.cache.unavailable')
+    if (!info.files) return t('settings.cache.empty')
+    return fmt(t(key), { files: String(info.files), size: formatBytes(info.bytes) })
+  }
+  const label = t(kind === 'volume' ? 'settings.cache.label' : 'settings.cache.transcode')
+  const note = result === null ? null
+    : result === 'failed' ? t('settings.cache.failed')
+    : result === 'empty' ? t('settings.cache.emptyResult')
+    : fmt(t('settings.cache.cleared'), { files: String(result.files), size: formatBytes(result.bytes) })
+
+  return {
+    count: summary('settings.cache.count'),
+    controls: (
+      <div className="dsh_notify_cacheBlock">
+        <div className="dsh_notify_customControls">
+          {kind === 'transcode' && <span className="dsh_notify_soundLabel">{label}</span>}
+          <span className="dsh_notify_cacheText">{summary('settings.cache.inUse')}</span>
+          <button
+            type="button"
+            className="dsh_notify_button"
+            aria-label={t('settings.cache.clear') + ' · ' + label}
+            aria-disabled={busy || !info?.files}
+            aria-busy={busy}
+            onClick={() => { void clear() }}
+          >
+            {busy ? t('settings.cache.clearing') : t('settings.cache.clear')}
+          </button>
+        </div>
+        <div className="dsh_notify_rowDesc">
+          {t(kind === 'volume' ? 'settings.cache.desc' : 'settings.cache.transcodeDesc')}
+        </div>
+        {note !== null && <div role="status" className={result === 'failed' ? 'dsh_notify_warn' : 'dsh_notify_note'}>{note}</div>}
+      </div>
+    ),
+  }
+}
+
 /**
  * The notification settings section.
  * @param props - section props supplied by the settings slot.
@@ -303,10 +377,6 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
   const language = useSyncExternalStore(props.subscribeLanguage, props.language)
   const texts = useSyncExternalStore(props.texts.subscribe, props.texts.getSnapshot)
   const [error, setError] = useState<string | null>(null)
-  const [cache, setCache] = useState<SoundCacheInfo | null>(null)
-  const [cacheNote, setCacheNote] = useState<string | null>(null)
-  const [cacheError, setCacheError] = useState(false)
-  const [cacheBusy, setCacheBusy] = useState(false)
   const [library, setLibrary] = useState<SoundLibrary>({ author: [], custom: [], ffmpeg: true })
   const [libraryNote, setLibraryNote] = useState<string | null>(null)
   const [soundConfirm, setSoundConfirm] = useState<string | null>(null)
@@ -326,8 +396,8 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
   // and show the wait so a second press is obviously ignored.
   const [testBusy, setTestBusy] = useState(false)
   const t = props.tr
-  const readCache = props.cacheInfo
-  const wipeCache = props.clearCache
+  const volumeCache = useCacheControls('volume', cacheOpen, props)
+  const transcodeCache = useCacheControls('transcode', soundsOpen, props)
   const readLibrary = props.loadLibrary
   // With the master switch off every delivery control is inert — the mode, the
   // per-situation sound and text pickers, the previews, the test, the reminder
@@ -336,65 +406,12 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
   const formEnabled = settings.enabled
 
   useEffect(() => {
-    void readCache().then(info => {
-      setCache(info)
-    }, () => undefined)
     void readLibrary().then(next => {
       setLibrary(next)
     }, () => undefined)
-  }, [readCache, readLibrary])
+  }, [readLibrary])
 
   usePickerDismiss(reminderOpen, reminderPicker, () => setReminderOpen(false))
-
-  /** Expand or fold the playback cache, refreshing its size when opened. */
-  const toggleCache = (): void => {
-    const next = !cacheOpen
-    setCacheOpen(next)
-    if (next) {
-      void readCache().then(info => {
-        setCache(info)
-      }, () => undefined)
-    }
-  }
-
-  /** Clear the host's playback cache and report the outcome without blocking the UI. */
-  const clearCache = (): void => {
-    if (cacheBusy) return
-    if (cache === null) {
-      setCacheError(true)
-      setCacheNote(t('settings.cache.failed'))
-      return
-    }
-    if (cache.files === 0) {
-      setCacheError(false)
-      setCacheNote(t('settings.cache.emptyResult'))
-      return
-    }
-    setCacheBusy(true)
-    setCacheNote(null)
-    setCacheError(false)
-    void wipeCache().then(result => {
-      if (result === null) {
-        setCacheError(true)
-        setCacheNote(t('settings.cache.failed'))
-        setCacheBusy(false)
-        return
-      }
-      setCacheNote(fmt(t('settings.cache.cleared'), {
-        files: String(result.files),
-        size: formatBytes(result.bytes),
-      }))
-      setCacheBusy(false)
-      setCache({ files: 0, bytes: 0 })
-      void readCache().then(info => {
-        setCache(info)
-      }, () => undefined)
-    }, () => {
-      setCacheError(true)
-      setCacheNote(t('settings.cache.failed'))
-      setCacheBusy(false)
-    })
-  }
 
   /**
    * The display label of one sound id.
@@ -876,40 +893,12 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
         <Collapse
           id="dsh-notify-cache"
           title={t('settings.cache.label')}
-          count={cache === null || cache.files === 0
-            ? t('settings.cache.empty')
-            : fmt(t('settings.cache.count'), {
-              files: String(cache.files),
-              size: formatBytes(cache.bytes),
-            })}
+          description={t('settings.cache.hint')}
+          count={volumeCache.count}
           open={cacheOpen}
-          onToggle={toggleCache}
+          onToggle={() => setCacheOpen(!cacheOpen)}
         >
-          <div className="dsh_notify_cacheBlock">
-            <div className="dsh_notify_rowDesc">{t('settings.cache.desc')}</div>
-            <div className="dsh_notify_customControls">
-              <span className="dsh_notify_cacheText">
-                {cache === null || cache.files === 0
-                  ? t('settings.cache.empty')
-                  : fmt(t('settings.cache.inUse'), {
-                    files: String(cache.files),
-                    size: formatBytes(cache.bytes),
-                  })}
-              </span>
-              <button
-                type="button"
-                className="dsh_notify_button"
-                aria-disabled={cacheBusy || cache === null || cache.files === 0}
-                aria-busy={cacheBusy}
-                onClick={clearCache}
-              >
-                {cacheBusy ? t('settings.cache.clearing') : t('settings.cache.clear')}
-              </button>
-            </div>
-            {cacheNote === null ? null : (
-              <div role="status" className={cacheError ? 'dsh_notify_warn' : 'dsh_notify_note'}>{cacheNote}</div>
-            )}
-          </div>
+          {volumeCache.controls}
         </Collapse>
 
         <Collapse
@@ -1054,7 +1043,7 @@ export function NotifySettingsSection(props: NotifySectionProps): ReactElement {
             </div>
           )}
           {libraryNote === null ? null : <div className="dsh_notify_note">{libraryNote}</div>}
-
+          {transcodeCache.controls}
         </Collapse>
 
         <Collapse

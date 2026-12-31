@@ -100,7 +100,7 @@ export declare const zh: {
     readonly 'settings.soundLibrary.renameEmpty': "名称不能为空";
     readonly 'settings.soundLibrary.renameFailed': "重命名失败：名字不能用，或宿主没有响应";
     readonly 'settings.soundLibrary.removeConfirm': "删除「{name}」？插件里的这份副本会被移除，用到它的情况自动改为默认音效。";
-    readonly 'settings.soundLibrary.desc': "点「添加音效…」选一个音频文件，插件会复制一份到 {path} 作为音效本体，之后原文件移动或删除都不影响。支持 .wav / .mp3 / .m4a / .aac / .wma / .flac / .ogg / .opus；除 .wav 外的格式要先转成 wav 才能播放，转出的临时文件计入上面的「播放缓存」。";
+    readonly 'settings.soundLibrary.desc': "点「添加音效…」选一个音频文件，插件会复制一份到 {path} 作为音效本体，之后原文件移动或删除都不影响。支持 .wav / .mp3 / .m4a / .aac / .wma / .flac / .ogg / .opus。";
     readonly 'settings.soundLibrary.ffmpegMissing': "本机未安装 ffmpeg，mp3 / m4a / aac / wma / flac / ogg / opus 格式的音效不会播放（.wav 不受影响）。";
     readonly 'settings.soundLibrary.ffmpegInstall': "安装后返回本页即可生效：在 PowerShell 执行 winget install Gyan.FFmpeg";
     readonly 'settings.soundLibrary.ffmpegPreview': "该音效不是 .wav 格式，需要 ffmpeg 才能播放；本机未安装。";
@@ -114,7 +114,11 @@ export declare const zh: {
     readonly 'settings.sounds.author.reminder': "超时催办";
     readonly 'settings.sounds.customEmpty': "还没有自定义音效，展开下方的 自定义音效 以添加音效";
     readonly 'settings.sounds.pickerLabel': "选择音效";
-    readonly 'settings.cache.label': "播放缓存";
+    readonly 'settings.cache.label': "音量缓存";
+    readonly 'settings.cache.hint': "播放时保存调过音量的音效副本，静音（0%）和默认音量（50%）除外。";
+    readonly 'settings.cache.transcode': "转换缓存";
+    readonly 'settings.cache.transcodeDesc': "非 WAV 音效首次播放时会转成 WAV。清理不影响原音效，需要时会重新转换。";
+    readonly 'settings.cache.unavailable': "暂时无法读取";
     readonly 'settings.cache.empty': "暂无缓存";
     readonly 'settings.cache.count': "{files} 个文件 · {size}";
     readonly 'settings.cache.inUse': "占用 {size}（{files} 个文件）";
@@ -123,7 +127,7 @@ export declare const zh: {
     readonly 'settings.cache.clear': "清理缓存";
     readonly 'settings.cache.cleared': "已清理 {files} 个缓存文件，释放 {size}";
     readonly 'settings.cache.failed': "清理失败：宿主没有响应";
-    readonly 'settings.cache.desc': "非 wav 音效的转码结果，以及音量不为 50% 时生成的缩放副本，存在 %LOCALAPPDATA%\\dsh-notify\\sounds。它们不是音效本体：清理不会删除任何音效，只会让下次播放重新生成。";
+    readonly 'settings.cache.desc': "清理不影响原音效，下次播放时会重新生成副本。";
     readonly 'settings.textLibrary.title': "自定义文本";
     readonly 'settings.textLibrary.desc': "每个情况最多保存 3 套自定义标题和正文。编辑时点占位符，会插入到光标所在的标题或正文；不合适的占位符会先请你确认。";
     readonly 'settings.textLibrary.count': "{count} 套";
@@ -367,6 +371,10 @@ export declare const en: {
     'settings.sounds.customEmpty': string;
     'settings.sounds.pickerLabel': string;
     'settings.cache.label': string;
+    'settings.cache.hint': string;
+    'settings.cache.transcode': string;
+    'settings.cache.transcodeDesc': string;
+    'settings.cache.unavailable': string;
     'settings.cache.empty': string;
     'settings.cache.inUse': string;
     'settings.cache.clearing': string;

@@ -306,6 +306,35 @@ describe('notification settings section', () => {
     expect(container.querySelector('.dsh_notify_volumePanel')).toBeNull()
   })
 
+  it('keeps the transcode controls inside Custom sounds and clears each cache independently', async () => {
+    const sizes = { volume: 2048, transcode: 4096 }
+    const { container } = await render({
+      cacheInfo: async kind => ({ files: sizes[kind] ? 1 : 0, bytes: sizes[kind] }),
+      clearCache: async kind => {
+        const bytes = sizes[kind]
+        sizes[kind] = 0
+        return { files: 1, bytes }
+      },
+    })
+    const header = container.querySelector<HTMLButtonElement>('#dsh-notify-cache')!
+    await clickNode(container.querySelector<HTMLButtonElement>('#dsh-notify-sounds')!)
+    const sounds = container.querySelector<HTMLElement>('#dsh-notify-sounds-body')!
+    expect(sounds.textContent).toContain('转换缓存')
+    expect(sounds.textContent).toContain('4 KB')
+    expect(header.textContent).toContain('2 KB')
+    await clickNode(header)
+    const volume = container.querySelector<HTMLElement>('#dsh-notify-cache-body')!
+    await clickNode(buttons(volume, zh['settings.cache.clear'])[0]!)
+    expect(sizes).toEqual({ volume: 0, transcode: 4096 })
+    expect(sounds.textContent).toContain('4 KB')
+    expect(sounds.querySelector('[role="status"]')).toBeNull()
+    await clickNode(header)
+    await clickNode(buttons(sounds, zh['settings.cache.clear'])[0]!)
+    expect(sizes.transcode).toBe(0)
+    expect(sounds.querySelector('[role="status"]')?.textContent).toContain('4 KB')
+    expect(header.getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('shows the playback cache between the reminder and custom sounds, collapsed until expanded', async () => {
     let infoCalls = 0
     let clearCalls = 0

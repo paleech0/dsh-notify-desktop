@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { HOST_TOAST_ROUTE, SOUND_ROUTE } from '../src/protocol.ts'
-import { appWindowFocused, notificationTag, pendingTag, playSoundOnly, reminderTag, previewToast, requestHostToast, shortScenarioKey, showToast, soundLibrary } from '../src/client/notifier.ts'
+import { clearSoundCache, soundCacheInfo, appWindowFocused, notificationTag, pendingTag, playSoundOnly, reminderTag, previewToast, requestHostToast, shortScenarioKey, showToast, soundLibrary } from '../src/client/notifier.ts'
 import { FOREGROUND_ROUTE } from '../src/protocol.ts'
 
 /** What the fake platform saw. */
@@ -51,6 +51,29 @@ afterEach(() => {
   delete (globalThis as { Notification?: unknown }).Notification
   delete (globalThis as { document?: unknown }).document
   ;(globalThis as { fetch?: unknown }).fetch = originalFetch
+})
+
+describe('sound cache transport', () => {
+  it('uses the route for the selected cache for both reads and clears', async () => {
+    const calls: string[] = []
+    globalThis.fetch = async (url, init) => {
+      calls.push((init?.method ?? 'GET') + ' ' + String(url))
+      return Response.json({ kind: String(url).endsWith('/volume-cache') ? 'volume' : 'transcode', files: 1, removed: 1, bytes: 5 })
+    }
+    for (const kind of ['volume', 'transcode'] as const) {
+      expect(await soundCacheInfo(kind)).toMatchObject({ files: 1, bytes: 5 })
+      expect(await clearSoundCache(kind)).toEqual({ files: 1, bytes: 5 })
+    }
+    expect(calls).toEqual([
+      'GET /dsh-notify/volume-cache', 'POST /dsh-notify/volume-cache',
+      'GET /dsh-notify/sound-cache', 'POST /dsh-notify/sound-cache',
+    ])
+  })
+
+  it('does not enable clearing from the combined totals of an older host', async () => {
+    globalThis.fetch = async () => Response.json({ files: 3, bytes: 42 })
+    expect(await soundCacheInfo('transcode')).toBeNull()
+  })
 })
 
 describe('toast rendering', () => {

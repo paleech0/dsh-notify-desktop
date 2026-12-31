@@ -90,13 +90,10 @@ export const RENAME_SOUND_ROUTE = '/dsh-notify/rename-sound'
 /** Ask the host to open a Windows file picker and return the chosen wav path. */
 export const PICK_FILE_ROUTE = '/dsh-notify/pick-file'
 
-/**
- * The transcoded-wav cache: GET reports its size, POST empties it.
- *
- * Custom sounds in any format other than wav are transcoded once into this
- * folder; the settings section shows the占用 and offers to clear it.
- */
+/** Each route reports (GET) or clears (POST) exactly one kind of cached WAV. */
+export type SoundCacheKind = 'transcode' | 'volume'
 export const SOUND_CACHE_ROUTE = '/dsh-notify/sound-cache'
+export const VOLUME_CACHE_ROUTE = '/dsh-notify/volume-cache'
 
 /**
  * The user's saved popup texts: GET returns every situation's library, POST

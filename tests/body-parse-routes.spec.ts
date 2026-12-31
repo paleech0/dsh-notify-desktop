@@ -9,9 +9,12 @@
  * header and POST method are set the way the renderer sets them, so the only
  * free variables left are the body bytes and the handler's own validation.
  */
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { apply, parseJsonBody } from '../src/index.ts'
 import { FOCUS_HEADER, IMPORT_SOUND_ROUTE, DELETE_SOUND_ROUTE, RENAME_SOUND_ROUTE } from '../src/protocol.ts'
 
@@ -110,6 +113,45 @@ let routes: RouteTable = new Map<string, (req: IncomingMessage, res: ServerRespo
 
 beforeEach(async () => {
   routes = await captureRoutes()
+})
+
+describe('sound cache isolation', () => {
+  const transcode = '/dsh-notify/sound-cache'
+  const volume = '/dsh-notify/volume-cache'
+  const key = '0123456789abcdef'
+  const plain = key + '.wav'
+  const scaled = key + '-gain75.wav'
+
+  it.each([transcode, volume])('counts and clears only its own WAVs and partials on %s', async path => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-notify-cache-'))
+    vi.stubEnv('LOCALAPPDATA', root)
+    try {
+      const dir = join(root, 'dsh-notify', 'sounds')
+      mkdirSync(dir, { recursive: true })
+      const keep = ['mine.wav', 'mine.wav.part', key + '-gain999.wav', key + '-gain50.wav']
+      for (const name of keep) writeFileSync(join(dir, name), 'untouched')
+      writeFileSync(join(dir, plain), 'abc')
+      writeFileSync(join(dir, plain + '.part'), 'a')
+      writeFileSync(join(dir, scaled), '12345')
+      writeFileSync(join(dir, scaled + '.part'), '12')
+      const bytes = path === volume ? 7 : 4
+      const other = path === volume ? plain : scaled
+      const info = await drive(routes, path, null, 'GET')
+      expect(JSON.parse(info.body)).toMatchObject({ files: 2, bytes })
+      const denied = fakeResponse()
+      const req = fakeRequest('POST', null)
+      req.headers = {}
+      routes.get(path)!(req, denied)
+      expect(denied.status).toBe(405)
+      const result = await drive(routes, path, null)
+      expect(JSON.parse(result.body)).toMatchObject({ removed: 2, bytes })
+      expect(readdirSync(dir).sort()).toEqual([...keep, other, other + '.part'].sort())
+      expect(JSON.parse((await drive(routes, path, null, 'GET')).body)).toMatchObject({ files: 0, bytes: 0 })
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('parseJsonBody result type', () => {
